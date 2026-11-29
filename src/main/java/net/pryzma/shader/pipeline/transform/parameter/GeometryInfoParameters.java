@@ -6,14 +6,14 @@ import net.pryzma.shader.helpers.Tri;
 import net.pryzma.shader.pipeline.transform.Patch;
 import net.pryzma.shader.shaderpack.texture.TextureStage;
 
+import java.util.Set;
+
 public abstract class GeometryInfoParameters extends Parameters {
 	public final boolean hasGeometry;
 	public final boolean hasTesselation;
-	// WARNING: adding new fields requires updating hashCode and equals methods!
 
-	public GeometryInfoParameters(Patch patch,
-								  Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, boolean hasGeometry, boolean hasTesselation) {
-		super(patch, textureMap);
+	public GeometryInfoParameters(Patch patch, Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, Set<String> textureOverrides, boolean hasGeometry, boolean hasTesselation) {
+		super(patch, textureMap, textureOverrides);
 		this.hasGeometry = hasGeometry;
 		this.hasTesselation = hasTesselation;
 	}
@@ -23,6 +23,7 @@ public abstract class GeometryInfoParameters extends Parameters {
 		final int prime = 31;
 		int result = super.hashCode();
 		result = prime * result + (hasGeometry ? 1231 : 1237);
+		result = prime * result + (hasTesselation ? 1231 : 1237);
 		return result;
 	}
 
@@ -35,6 +36,8 @@ public abstract class GeometryInfoParameters extends Parameters {
 		if (getClass() != obj.getClass())
 			return false;
 		GeometryInfoParameters other = (GeometryInfoParameters) obj;
-		return hasGeometry == other.hasGeometry;
+		if (hasGeometry != other.hasGeometry)
+			return false;
+		return hasTesselation == other.hasTesselation;
 	}
 }

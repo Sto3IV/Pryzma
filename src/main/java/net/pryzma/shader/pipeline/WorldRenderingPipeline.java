@@ -11,8 +11,10 @@ import net.pryzma.shader.shaderpack.texture.TextureStage;
 import net.pryzma.shader.uniforms.FrameUpdateNotifier;
 import net.minecraft.client.Camera;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.OptionalInt;
+import java.util.Set;
 
 public interface WorldRenderingPipeline {
 	void beginLevelRendering();
@@ -24,6 +26,10 @@ public interface WorldRenderingPipeline {
 	OptionalInt getForcedShadowRenderDistanceChunksForDisplay();
 
 	Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> getTextureMap();
+
+	default Set<String> getTextureOverrides(TextureStage stage) {
+		return Collections.emptySet();
+	}
 
 	WorldRenderingPhase getPhase();
 

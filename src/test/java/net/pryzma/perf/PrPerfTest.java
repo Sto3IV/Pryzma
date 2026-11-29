@@ -24,10 +24,10 @@ import net.minecraft.world.phys.AABB;
 
 class PrPerfTest {
     /** The SectionRenderDispatcher constructor whose executor argument LevelRendererOptionsMixin replaces. */
-    private static final String HOOKED_DISPATCHER_INIT = "(Lnet/minecraft/client/multiplayer/ClientLevel;"
-            + "Lnet/minecraft/client/renderer/LevelRenderer;Ljava/util/concurrent/Executor;Lnet/minecraft/client/renderer/RenderBuffers;"
-            + "Lnet/minecraft/client/renderer/block/BlockRenderDispatcher;"
-            + "Lnet/minecraft/client/renderer/blockentity/BlockEntityRenderDispatcher;)V";
+    private static final String HOOKED_DISPATCHER_INIT = "(Lnet/minecraft/TracingExecutor;"
+            + "Lnet/minecraft/client/renderer/RenderBuffers;"
+            + "Lnet/minecraft/client/renderer/chunk/SectionCompiler;"
+            + "Ljava/util/function/Consumer;)V";
 
     /** Camera at the origin looking down -Z, 90 degree vertical field of view. */
     private static Frustum frustum() {
@@ -99,8 +99,8 @@ class PrPerfTest {
                 }
             }
         }
-        assertTrue(constructing.contains("allChanged"), "no dispatcher built in allChanged");
-        assertTrue(Set.of("allChanged", "setLevel").containsAll(constructing), "unhooked dispatcher construction in " + constructing);
+        assertTrue(constructing.contains("invalidateCompiledGeometry"), "no dispatcher built in invalidateCompiledGeometry");
+        assertTrue(Set.of("invalidateCompiledGeometry").containsAll(constructing), "unhooked dispatcher construction in " + constructing);
     }
 
     @Test

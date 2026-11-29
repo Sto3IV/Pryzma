@@ -3,6 +3,7 @@ package net.pryzma.shader.pipeline;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.backend.opengl.GlProgram;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.renderpearl.backend.opengl.GlTexture;
 import com.mojang.blaze3d.systems.RenderSystem;
@@ -52,7 +53,10 @@ import net.pryzma.shader.pipeline.programs.ExtendedShader;
 import net.pryzma.shader.pipeline.programs.FallbackShader;
 import net.pryzma.shader.pipeline.programs.ShaderCreator;
 import net.pryzma.shader.pipeline.programs.ShaderKey;
+import net.pryzma.shader.pipeline.programs.ShaderLoadingMap;
 import net.pryzma.shader.pipeline.programs.ShaderMap;
+import net.pryzma.shader.pipeline.programs.ShaderSupplier;
+import net.pryzma.shader.pipeline.transform.Patch;
 import net.pryzma.shader.pipeline.transform.PatchShaderType;
 import net.pryzma.shader.pipeline.transform.ShaderPrinter;
 import net.pryzma.shader.pipeline.transform.TransformPatcher;
@@ -92,7 +96,6 @@ import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.client.renderer.GameRenderer;
-import net.pryzma.shader.pipeline.programs.ShaderInstance;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import net.minecraft.client.renderer.texture.DynamicTexture;
 import org.apache.commons.lang3.StringUtils;
@@ -139,7 +142,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 	private final boolean separateHardwareSamplers;
 	private final ProgramFallbackResolver resolver;
 	private final Supplier<ShadowRenderTargets> shadowTargetsSupplier;
-	private final Set<ShaderInstance> loadedShaders;
+	private final Set<GlProgram> loadedShaders;
 	private final CompositeRenderer beginRenderer;
 	private final CompositeRenderer prepareRenderer;
 	private final CompositeRenderer deferredRenderer;
@@ -400,17 +403,12 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 
 		this.loadedShaders = new HashSet<>();
 
-
-		this.shaderMap = new ShaderMap(key -> {
+		ShaderLoadingMap loadingMap = new ShaderLoadingMap((key, patchType) -> {
 			try {
 				if (key.isShadow()) {
-					if (shadowRenderTargets != null) {
-						return createShadowShader(key.getName(), resolver.resolve(key.getProgram()), key);
-					} else {
-						return null;
-					}
+					return createShadowShader(key.getName(), resolver.resolve(key.getProgram()), key, patchType);
 				} else {
-					return createShader(key.getName(), resolver.resolve(key.getProgram()), key);
+					return createShader(key.getName(), resolver.resolve(key.getProgram()), key, patchType);
 				}
 			} catch (FakeChainedJsonException e) {
 				destroyShaders();
@@ -423,6 +421,14 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 				throw e;
 			}
 		});
+
+		this.shaderMap = new ShaderMap(loadingMap, (shader) -> {
+			if (shader.key().isShadow()) {
+				return shadowRenderTargets == null;
+			} else {
+				return false;
+			}
+		}, loadedShaders::add);
 
 		initializedBlockIds = false;
 
@@ -437,7 +443,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 		WorldRenderingSettings.INSTANCE.setUseExtendedVertexFormat(true);
 
 		if (shadowRenderTargets != null) {
-			ShaderInstance shader = shaderMap.getShader(ShaderKey.SHADOW_TERRAIN_CUTOUT);
+			GlProgram shader = shaderMap.getShader(ShaderKey.SHADOW_TERRAIN_CUTOUT);
 			boolean shadowUsesImages = false;
 
 			if (shader instanceof ExtendedShader shader2) {
@@ -535,7 +541,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 				ProgramBuilder builder;
 
 				try {
-					String transformed = TransformPatcher.patchCompute(source.getName(), source.getSource().orElse(null), TextureStage.GBUFFERS_AND_SHADOW, customTextureMap);
+					String transformed = TransformPatcher.patchCompute(source.getName(), source.getSource().orElse(null), TextureStage.GBUFFERS_AND_SHADOW, customTextureMap, getTextureOverrides(TextureStage.GBUFFERS_AND_SHADOW));
 
 					ShaderPrinter.printProgram(source.getName()).addSource(PatchShaderType.COMPUTE, transformed).print();
 
@@ -598,7 +604,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 				ProgramBuilder builder;
 
 				try {
-					String transformed = TransformPatcher.patchCompute(source.getName(), source.getSource().orElse(null), stage, customTextureMap);
+					String transformed = TransformPatcher.patchCompute(source.getName(), source.getSource().orElse(null), stage, customTextureMap, getTextureOverrides(stage));
 
 					ShaderPrinter.printProgram(source.getName()).addSource(PatchShaderType.COMPUTE, transformed).print();
 
@@ -651,13 +657,18 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 		return programs;
 	}
 
-	private ShaderInstance createShader(String name, Optional<ProgramSource> source, ShaderKey key) throws IOException {
+	private ShaderSupplier createShader(String name, Optional<ProgramSource> source, ShaderKey key, Patch patch) throws IOException {
 		if (source.isEmpty()) {
 			return createFallbackShader(name, key);
 		}
 
-		return createShader(name, source.get(), key.getProgram(), key.getAlphaTest(), key.getVertexFormat(), key.getFogMode(),
-			key.isIntensity(), key.shouldIgnoreLightmap(), key.isGlint(), key.isText(), key == ShaderKey.IE_COMPAT);
+		return createShader(name, key, source.get(), key.getProgram(), key.getAlphaTest(), key.getVertexFormat(), key.getFogMode(),
+			key.isIntensity(), key.shouldIgnoreLightmap(), key.isGlint(), key.isText(), false, patch);
+	}
+
+	@Override
+	public java.util.Set<String> getTextureOverrides(TextureStage stage) {
+		return customTextureManager.getCustomTextureIdMap(stage).keySet();
 	}
 
 	@Override
@@ -665,77 +676,56 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 		return customTextureMap;
 	}
 
-	private ShaderInstance createShader(String name, ProgramSource source, ProgramId programId, AlphaTest fallbackAlpha,
+	private ShaderSupplier createShader(String name, ShaderKey key, ProgramSource source, ProgramId programId, AlphaTest fallbackAlpha,
 										VertexFormat vertexFormat, FogMode fogMode,
-										boolean isIntensity, boolean isFullbright, boolean isGlint, boolean isText, boolean isIE) throws IOException {
+										boolean isIntensity, boolean isFullbright, boolean isGlint, boolean isText, boolean isIE, Patch patch) throws IOException {
 		GlFramebuffer beforeTranslucent = renderTargets.createGbufferFramebuffer(flippedAfterPrepare, source.getDirectives().getDrawBuffers());
 		GlFramebuffer afterTranslucent = renderTargets.createGbufferFramebuffer(flippedAfterTranslucent, source.getDirectives().getDrawBuffers());
 		boolean isLines = programId == ProgramId.Line && resolver.has(ProgramId.Line);
-
 
 		ShaderAttributeInputs inputs = new ShaderAttributeInputs(vertexFormat, isFullbright, isLines, isGlint, isText, isIE);
 
 		Supplier<ImmutableSet<Integer>> flipped =
 			() -> isBeforeTranslucent ? flippedAfterPrepare : flippedAfterTranslucent;
 
-
-		ExtendedShader extendedShader = ShaderCreator.create(this, name, source, programId, beforeTranslucent, afterTranslucent,
-			fallbackAlpha, vertexFormat, inputs, updateNotifier, this, flipped, fogMode, isIntensity, isFullbright, false, isLines, customUniforms);
-
-		loadedShaders.add(extendedShader);
-
-		return extendedShader;
+		return ShaderCreator.create(this, name, key, source, programId, beforeTranslucent, afterTranslucent,
+			fallbackAlpha, vertexFormat, inputs, updateNotifier, this, flipped, fogMode, isIntensity, isFullbright, false, isLines, customUniforms, patch);
 	}
 
-	private ShaderInstance createFallbackShader(String name, ShaderKey key) throws IOException {
+	private ShaderSupplier createFallbackShader(String name, ShaderKey key) throws IOException {
 		GlFramebuffer beforeTranslucent = renderTargets.createGbufferFramebuffer(flippedAfterPrepare, new int[]{0});
 		GlFramebuffer afterTranslucent = renderTargets.createGbufferFramebuffer(flippedAfterTranslucent, new int[]{0});
 
-		FallbackShader shader = ShaderCreator.createFallback(name, beforeTranslucent, afterTranslucent,
+		return ShaderCreator.createFallback(name, key, beforeTranslucent, afterTranslucent,
 			key.getAlphaTest(), key.getVertexFormat(), null, this, key.getFogMode(),
 			key == ShaderKey.GLINT, key.isText(), key.hasDiffuseLighting(), key.isIntensity(), key.shouldIgnoreLightmap());
-
-		loadedShaders.add(shader);
-
-		return shader;
 	}
 
-	private ShaderInstance createShadowShader(String name, Optional<ProgramSource> source, ShaderKey key) throws IOException {
+	private ShaderSupplier createShadowShader(String name, Optional<ProgramSource> source, ShaderKey key, Patch patchType) throws IOException {
 		if (source.isEmpty()) {
 			return createFallbackShadowShader(name, key);
 		}
 
-		return createShadowShader(name, source.get(), key.getProgram(), key.getAlphaTest(), key.getVertexFormat(),
-			key.isIntensity(), key.shouldIgnoreLightmap(), key.isText(), key == ShaderKey.IE_COMPAT_SHADOW);
+		return createShadowShader(name, key, source.get(), key.getProgram(), key.getAlphaTest(), key.getVertexFormat(),
+			key.isIntensity(), key.shouldIgnoreLightmap(), key.isText(), false, patchType);
 	}
 
-	private ShaderInstance createFallbackShadowShader(String name, ShaderKey key) throws IOException {
-		GlFramebuffer framebuffer = shadowRenderTargets.createShadowFramebuffer(ImmutableSet.of(), new int[]{0});
-
-		FallbackShader shader = ShaderCreator.createFallback(name, framebuffer, framebuffer,
+	private ShaderSupplier createFallbackShadowShader(String name, ShaderKey key) throws IOException {
+		return ShaderCreator.createFallbackShadow(name, key, shadowTargetsSupplier,
 			key.getAlphaTest(), key.getVertexFormat(), BlendModeOverride.OFF, this, key.getFogMode(),
 			key == ShaderKey.GLINT, key.isText(), key.hasDiffuseLighting(), key.isIntensity(), key.shouldIgnoreLightmap());
-
-		loadedShaders.add(shader);
-
-		return shader;
 	}
 
-	private ShaderInstance createShadowShader(String name, ProgramSource source, ProgramId programId, AlphaTest fallbackAlpha,
-											  VertexFormat vertexFormat, boolean isIntensity, boolean isFullbright, boolean isText, boolean isIE) throws IOException {
-		GlFramebuffer framebuffer = shadowRenderTargets.createShadowFramebuffer(ImmutableSet.of(), source.getDirectives().hasUnknownDrawBuffers() ? new int[]{0, 1} : source.getDirectives().getDrawBuffers());
+	private ShaderSupplier createShadowShader(String name, ShaderKey key, ProgramSource source, ProgramId programId, AlphaTest fallbackAlpha,
+											  VertexFormat vertexFormat, boolean isIntensity, boolean isFullbright, boolean isText, boolean isIE, Patch patchType) throws IOException {
 		boolean isLines = programId == ProgramId.Line && resolver.has(ProgramId.Line);
 
 		ShaderAttributeInputs inputs = new ShaderAttributeInputs(vertexFormat, isFullbright, isLines, false, isText, isIE);
 
 		Supplier<ImmutableSet<Integer>> flipped = () -> flippedBeforeShadow;
 
-		ExtendedShader extendedShader = ShaderCreator.create(this, name, source, programId, framebuffer, framebuffer,
-			fallbackAlpha, vertexFormat, inputs, updateNotifier, this, flipped, FogMode.PER_VERTEX, isIntensity, isFullbright, true, isLines, customUniforms);
-
-		loadedShaders.add(extendedShader);
-
-		return extendedShader;
+		return ShaderCreator.createShadow(this, name, key, source, programId, shadowTargetsSupplier,
+			fallbackAlpha, vertexFormat, inputs, updateNotifier, this, flipped, FogMode.PER_VERTEX, isIntensity, isFullbright, true, isLines, customUniforms, patchType);
 	}
 
 	public void addGbufferOrShadowSamplers(SamplerHolder samplers, ImageHolder images, Supplier<ImmutableSet<Integer>> flipped,
@@ -1217,10 +1207,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 
 	private void destroyShaders() {
 		// NB: If you forget this, shader reloads won't work!
-		loadedShaders.forEach(shader -> {
-			shader.clear();
-			shader.close();
-		});
+		loadedShaders.forEach(GlProgram::close);
 	}
 
 	@Override
@@ -1304,7 +1291,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 		return sunPathRotation;
 	}
 
-	protected AbstractTexture getWhitePixel() {
+	public AbstractTexture getWhitePixel() {
 		return whitePixel;
 	}
 

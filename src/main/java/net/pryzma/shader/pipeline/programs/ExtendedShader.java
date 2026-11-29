@@ -1,57 +1,57 @@
 package net.pryzma.shader.pipeline.programs;
 
-import com.mojang.renderpearl.api.vertex.VertexFormat;
-import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
-import net.pryzma.shader.PryzmaShaders;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.renderpearl.backend.opengl.GlProgram;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.feature.ItemFeatureRenderer;
+import net.pryzma.shader.compat.SkipList;
 import net.pryzma.shader.gl.GLDebug;
 import net.pryzma.shader.gl.ShaderRenderSystem;
 import net.pryzma.shader.gl.blending.AlphaTest;
 import net.pryzma.shader.gl.blending.BlendModeOverride;
 import net.pryzma.shader.gl.blending.BufferBlendOverride;
+import net.pryzma.shader.gl.blending.DepthColorStorage;
 import net.pryzma.shader.gl.framebuffer.GlFramebuffer;
 import net.pryzma.shader.gl.image.ImageHolder;
 import net.pryzma.shader.gl.program.ProgramImages;
 import net.pryzma.shader.gl.program.ProgramSamplers;
 import net.pryzma.shader.gl.program.ProgramUniforms;
 import net.pryzma.shader.gl.sampler.SamplerHolder;
-import net.pryzma.shader.gl.shader.GlShader;
 import net.pryzma.shader.gl.texture.TextureType;
 import net.pryzma.shader.gl.uniform.DynamicLocationalUniformHolder;
+import net.pryzma.shader.helpers.MatrixUtils;
+import net.pryzma.shader.mixinterface.GpuTextureInterface;
 import net.pryzma.shader.mixinterface.ShaderInstanceInterface;
-import net.pryzma.shader.pbr.TextureTracker;
 import net.pryzma.shader.pipeline.ShadedWorldRenderingPipeline;
+import net.pryzma.shader.pipeline.transform.Patch;
 import net.pryzma.shader.samplers.ShaderSamplers;
+import net.pryzma.shader.shadows.ShadowRenderer;
+import net.pryzma.shader.shadows.ShadowRenderingState;
 import net.pryzma.shader.uniforms.CapturedRenderingState;
 import net.pryzma.shader.uniforms.custom.CustomUniforms;
 import net.pryzma.shader.vertices.ImmediateState;
-import net.minecraft.client.Minecraft;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.resources.ResourceProvider;
-import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
-import org.lwjgl.opengl.ARBTextureSwizzle;
-import org.lwjgl.opengl.GL30C;
-import org.lwjgl.opengl.KHRDebug;
+import org.lwjgl.opengl.GL43C;
+import org.lwjgl.opengl.GL46C;
 
 import java.io.IOException;
-import java.lang.invoke.MethodHandle;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-public class ExtendedShader extends ShaderInstance implements ShaderInstanceInterface {
-	private static final Matrix4f IDENTITY = new Matrix4f().identity();
-	private static final Uniform FAKE_UNIFORM = new Uniform("", -1);
-
+public class ExtendedShader extends GlProgram implements PrProgram {
 	private final boolean intensitySwizzle;
 	private final List<BufferBlendOverride> bufferBlendOverrides;
 	private final boolean hasOverrides;
-	private final Uniform modelViewInverse;
-	private final Uniform projectionInverse;
-	private final Uniform normalMatrix;
+	private final int modelViewInverse;
+	private final int projectionInverse;
+	private final Matrix3f normalMatrix = new Matrix3f();
 	private final CustomUniforms customUniforms;
 	private final ShadedWorldRenderingPipeline parent;
 	private final ProgramUniforms uniforms;
@@ -63,34 +63,47 @@ public class ExtendedShader extends ShaderInstance implements ShaderInstanceInte
 	private final float alphaTest;
 	private final boolean usesTessellation;
 	private final Matrix4f tempMatrix4f = new Matrix4f();
-	private final Matrix3f tempMatrix3f = new Matrix3f();
 	private final float[] tempFloats = new float[16];
-	private final float[] tempFloats2 = new float[9];
+	private final float[] tempF = new float[9];
+	private final int normalMat;
+	private boolean hasUV;
+	private boolean isSetup;
+	private final ShadedWorldRenderingPipeline pipeline;
 
-	public ExtendedShader(ResourceProvider resourceFactory, String name, VertexFormat vertexFormat,
-						  boolean usesTessellation, GlFramebuffer writingToBeforeTranslucent,
-						  GlFramebuffer writingToAfterTranslucent, BlendModeOverride blendModeOverride,
-						  AlphaTest alphaTest, Consumer<DynamicLocationalUniformHolder> uniformCreator,
-						  BiConsumer<SamplerHolder, ImageHolder> samplerCreator, boolean isIntensity,
-						  ShadedWorldRenderingPipeline parent, @Nullable List<BufferBlendOverride> bufferBlendOverrides,
-						  CustomUniforms customUniforms) throws IOException {
-		super(resourceFactory, name, vertexFormat);
+	public ExtendedShader(int programId, String string, VertexFormat vertexFormat, boolean usesTessellation,
+						  GlFramebuffer writingToBeforeTranslucent, GlFramebuffer writingToAfterTranslucent,
+						  BlendModeOverride blendModeOverride, AlphaTest alphaTest,
+						  Consumer<DynamicLocationalUniformHolder> uniformCreator, BiConsumer<SamplerHolder, ImageHolder> samplerCreator, ShaderKey shaderKey,
+						  ShadedWorldRenderingPipeline parent, @Nullable List<BufferBlendOverride> bufferBlendOverrides, CustomUniforms customUniforms, Patch patch) throws IOException {
+		super(programId, string);
 
-		setupDebugNames(name);
+		this.pipeline = parent;
 
-		ProgramUniforms.Builder uniformBuilder = ProgramUniforms.builder(name, this.getId());
-		ProgramSamplers.Builder samplerBuilder = ProgramSamplers.builder(this.getId(), ShaderSamplers.WORLD_RESERVED_TEXTURE_UNITS);
-		ProgramImages.Builder imageBuilder = ProgramImages.builder(this.getId());
+		GLDebug.nameObject(GL43C.GL_PROGRAM, programId, string);
 
+		((ShaderInstanceInterface) this).setShouldSkip(SkipList.NONE);
+
+		if (vertexFormat.contains("UV0")) {
+			this.hasUV = true;
+		}
+
+		super.setupBindGroupLayouts(PrBindings.canonicalUniforms());
+
+		ProgramUniforms.Builder uniformBuilder = ProgramUniforms.builder(string, programId);
+		ProgramSamplers.Builder samplerBuilder = ProgramSamplers.builder(programId, ShaderSamplers.WORLD_RESERVED_TEXTURE_UNITS);
 		uniformCreator.accept(uniformBuilder);
-		samplerCreator.accept(samplerBuilder, imageBuilder);
+		this.normalMat = GlStateManager._glGetUniformLocation(programId, "iris_NormalMat");
+		ProgramImages.Builder builder = ProgramImages.builder(programId);
+		samplerCreator.accept(samplerBuilder, builder);
+		samplerBuilder.addDynamicSampler(TextureType.TEXTURE_2D,
+			() -> getGlintSamplerFor(shaderKey, pipeline), null, "glintTexture");
 		customUniforms.mapholderToPass(uniformBuilder, this);
-
-		this.uniforms = uniformBuilder.buildUniforms();
-		this.samplers = samplerBuilder.build();
-		this.images = imageBuilder.build();
-
 		this.usesTessellation = usesTessellation;
+
+		uniforms = uniformBuilder.buildUniforms();
+		this.customUniforms = customUniforms;
+		samplers = samplerBuilder.build();
+		images = builder.build();
 		this.writingToBeforeTranslucent = writingToBeforeTranslucent;
 		this.writingToAfterTranslucent = writingToAfterTranslucent;
 		this.blendModeOverride = blendModeOverride;
@@ -98,26 +111,33 @@ public class ExtendedShader extends ShaderInstance implements ShaderInstanceInte
 		this.hasOverrides = bufferBlendOverrides != null && !bufferBlendOverrides.isEmpty();
 		this.alphaTest = alphaTest.reference();
 		this.parent = parent;
-		this.customUniforms = customUniforms;
-		this.intensitySwizzle = isIntensity;
 
-		this.modelViewInverse = this.getUniform("ModelViewMatInverse");
-		this.projectionInverse = this.getUniform("ProjMatInverse");
-		this.normalMatrix = this.getUniform("NormalMat");
+		this.modelViewInverse = GlStateManager._glGetUniformLocation(programId, "iris_ModelViewMatInverse");
+		this.projectionInverse = GlStateManager._glGetUniformLocation(programId, "iris_ProjMatInverse");
+
+		this.intensitySwizzle = shaderKey.isIntensity();
 	}
 
-	private void setupDebugNames(String name) {
-		if (this.getVertexProgram() != null) {
-			GLDebug.nameObject(KHRDebug.GL_SHADER, this.getVertexProgram().getHandle(), name + "_vertex.vsh");
+	private int getGlintSamplerFor(ShaderKey shaderKey, ShadedWorldRenderingPipeline pipeline) {
+		if (shaderKey.isGlint() && shaderKey.getVertexFormat().contains("UV1")) {
+			if (shaderKey == ShaderKey.ENTITIES_CUTOUT_GLINT_ARMOR || shaderKey == ShaderKey.HAND_CUTOUT_GLINT_ARMOR
+				|| shaderKey == ShaderKey.HAND_TRANSLUCENT_GLINT_ARMOR) {
+				return ((GpuTextureInterface) Minecraft.getInstance().getTextureManager().getTexture(
+					ItemFeatureRenderer.ENCHANTED_GLINT_ARMOR).getTexture()).pryzma$getGlId();
+			} else {
+				return ((GpuTextureInterface) Minecraft.getInstance().getTextureManager().getTexture(
+					ItemFeatureRenderer.ENCHANTED_GLINT_ITEM).getTexture()).pryzma$getGlId();
+			}
 		}
-		if (this.getFragmentProgram() != null) {
-			GLDebug.nameObject(KHRDebug.GL_SHADER, this.getFragmentProgram().getHandle(), name + "_fragment.fsh");
-		}
-		GLDebug.nameObject(KHRDebug.GL_PROGRAM, this.getId(), name);
+		return ((GpuTextureInterface) pipeline.getWhitePixel().getTexture()).pryzma$getGlId();
+	}
+
+	public boolean isIntensitySwizzle() {
+		return intensitySwizzle;
 	}
 
 	@Override
-	public void clear() {
+	public void pryzma$clearState() {
 		ProgramUniforms.clearActiveUniforms();
 		ProgramSamplers.clearActiveSamplers();
 
@@ -125,75 +145,50 @@ public class ExtendedShader extends ShaderInstance implements ShaderInstanceInte
 			BlendModeOverride.restore();
 		}
 
-		GL30C.glBindFramebuffer(GL30C.GL_FRAMEBUFFER, 0);
+		isSetup = false;
 	}
 
 	@Override
-	public void apply() {
+	public void pryzma$setupState(List<BindGroupLayout.UniformDescription> samplers) {
+		isSetup = true;
+		DepthColorStorage.unlockDepthColor();
+
 		CapturedRenderingState.INSTANCE.setCurrentAlphaTest(alphaTest);
+		GlStateManager._glUseProgram(getProgramId());
 
-		GlStateManager._glUseProgram(this.getId());
-
-		setupTextures();
-		updateMatrices();
-		updateUniforms();
-		applyBlendModes();
-		bindFramebuffer();
-	}
-
-	private void setupTextures() {
-		if (intensitySwizzle) {
-			ShaderRenderSystem.texParameteriv(TextureTracker.INSTANCE.getShaderTexture(0), TextureType.TEXTURE_2D.getGlType(),
-				ARBTextureSwizzle.GL_TEXTURE_SWIZZLE_RGBA, new int[]{GL30C.GL_RED, GL30C.GL_RED, GL30C.GL_RED, GL30C.GL_RED});
+		if (modelViewInverse > -1) {
+			ShaderRenderSystem.uniformMatrix4fv(modelViewInverse, false, RenderSystem.getModelViewMatrixCopy().invert(tempMatrix4f).get(tempFloats));
 		}
 
-		ShaderRenderSystem.bindTextureToUnit(TextureType.TEXTURE_2D.getGlType(), ShaderSamplers.ALBEDO_TEXTURE_UNIT, TextureTracker.INSTANCE.getShaderTexture(0));
-		ShaderRenderSystem.bindTextureToUnit(TextureType.TEXTURE_2D.getGlType(), ShaderSamplers.OVERLAY_TEXTURE_UNIT, TextureTracker.INSTANCE.getShaderTexture(1));
-		ShaderRenderSystem.bindTextureToUnit(TextureType.TEXTURE_2D.getGlType(), ShaderSamplers.LIGHTMAP_TEXTURE_UNIT, TextureTracker.INSTANCE.getShaderTexture(2));
+		if (normalMat > -1) {
+			float[] n = RenderSystem.getModelViewMatrixCopy().invert(tempMatrix4f).transpose3x3(normalMatrix).get(tempF);
+			ShaderRenderSystem.uniformMatrix3fv(normalMat, false, n);
+		}
+
+		if (projectionInverse > -1) {
+			org.joml.Matrix4fc proj = ShadowRenderingState.areShadowsCurrentlyBeingRendered()
+				? MatrixUtils.undoRevZ(ShadowRenderer.PROJECTION)
+				: CapturedRenderingState.INSTANCE.getGbufferProjection();
+			if (proj != null) {
+				ShaderRenderSystem.uniformMatrix4fv(projectionInverse, false, proj.invert(tempMatrix4f).get(tempFloats));
+			}
+		}
 
 		ImmediateState.usingTessellation = usesTessellation;
-	}
 
-	private void updateMatrices() {
-		if (projectionInverse != null) {
-			org.joml.Matrix4fc proj = net.pryzma.shader.shadows.ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? net.pryzma.shader.helpers.MatrixUtils.undoRevZ(net.pryzma.shader.shadows.ShadowRenderer.PROJECTION) : net.pryzma.shader.uniforms.CapturedRenderingState.INSTANCE.getGbufferProjection();
-			if (proj != null) {
-				projectionInverse.set(proj.invert(tempMatrix4f).get(tempFloats));
-			} else if (PROJECTION_MATRIX != null) {
-				projectionInverse.set(tempMatrix4f.set(PROJECTION_MATRIX.getFloatBuffer()).invert().get(tempFloats));
-			} else {
-				projectionInverse.set(IDENTITY);
-			}
+		if (!hasUV) {
+			ShaderRenderSystem.bindTextureToUnit(GL46C.GL_TEXTURE_2D, 0, ((GpuTextureInterface) pipeline.getWhitePixel().getTexture()).pryzma$getGlId());
 		}
 
-		if (MODEL_VIEW_MATRIX != null) {
-			if (modelViewInverse != null) {
-				modelViewInverse.set(tempMatrix4f.set(MODEL_VIEW_MATRIX.getFloatBuffer()).invert().get(tempFloats));
-			}
-
-			if (normalMatrix != null) {
-				normalMatrix.set(tempMatrix3f.set(tempMatrix4f.set(MODEL_VIEW_MATRIX.getFloatBuffer())).invert().transpose().get(tempFloats2));
-			}
-		}
-	}
-
-	private void updateUniforms() {
-		uploadIfNotNull(projectionInverse);
-		uploadIfNotNull(modelViewInverse);
-		uploadIfNotNull(normalMatrix);
-
-		// Per draw: an indexed loop, not forEach with a method reference bound to this (one allocation per call).
-		for (int i = 0, n = super.uniforms.size(); i < n; i++) {
-			uploadIfNotNull(super.uniforms.get(i));
-		}
-
-		samplers.update();
+		this.samplers.update();
 		uniforms.update();
-		customUniforms.push(this);
-		images.update();
-	}
 
-	private void applyBlendModes() {
+		customUniforms.push(this);
+
+		images.update();
+
+		BlendModeOverride.restore();
+
 		if (this.blendModeOverride != null) {
 			this.blendModeOverride.apply();
 		}
@@ -201,9 +196,7 @@ public class ExtendedShader extends ShaderInstance implements ShaderInstanceInte
 		if (hasOverrides) {
 			bufferBlendOverrides.forEach(BufferBlendOverride::apply);
 		}
-	}
 
-	private void bindFramebuffer() {
 		if (parent.isBeforeTranslucent) {
 			writingToBeforeTranslucent.bind();
 		} else {
@@ -211,50 +204,24 @@ public class ExtendedShader extends ShaderInstance implements ShaderInstanceInte
 		}
 	}
 
-	@Nullable
-	@Override
-	public Uniform getUniform(@NotNull String name) {
-		// Prefix all uniforms with PryzmaShaders to help avoid conflicts with existing names within the shader.
-		Uniform uniform = super.getUniform("iris_" + name);
-
-		if (uniform == null && (name.equalsIgnoreCase("OverlayUV") || name.equalsIgnoreCase("LightUV"))) {
-			return FAKE_UNIFORM;
-		}
-		return uniform;
-	}
-
-	private void uploadIfNotNull(Uniform uniform) {
-		if (uniform != null) {
-			uniform.upload();
-		}
-	}
-
-	@Override
-	public void attachToProgram() {
-		super.attachToProgram();
-	}
-
-	@Override
-	public void pryzma$createExtraShaders(ResourceProvider factory, String name) {
-	}
-
-	@Override
-	public void setShouldSkip(MethodHandle s) {
-	}
-
-	public GlShader getGeometry() {
-		return this.geometryShader;
-	}
-
-	public GlShader getTessControl() {
-		return this.tessControlShader;
-	}
-
-	public GlShader getTessEval() {
-		return this.tessEvalShader;
-	}
-
 	public boolean hasActiveImages() {
 		return images.getActiveImages() > 0;
+	}
+
+	@Override
+	public int pryzma$getBlockIndex(int program, CharSequence uniformBlockName) {
+		if (((String) uniformBlockName).contains("u_")) {
+			return GL46C.glGetUniformBlockIndex(program, uniformBlockName);
+		}
+		return GL46C.glGetUniformBlockIndex(program, "iris_" + uniformBlockName);
+	}
+
+	public boolean usesTessellation() {
+		return usesTessellation;
+	}
+
+	@Override
+	public boolean pryzma$isSetUp() {
+		return isSetup;
 	}
 }

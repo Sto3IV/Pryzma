@@ -12,11 +12,9 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.objectweb.asm.ClassReader;
-import org.objectweb.asm.Handle;
 import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
-import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 
@@ -27,44 +25,25 @@ import org.objectweb.asm.tree.MethodNode;
 class DebugScreenOverlayMixinTargetsTest {
     private static final String OVERLAY = "net/minecraft/client/gui/components/DebugScreenOverlay";
     private static final String MIXIN = "net/pryzma/mixin/DebugScreenOverlayMixin";
-    private static final String TEXT_LAMBDA = "lambda$render$2";
     private static final String INJECT = "Lorg/spongepowered/asm/mixin/injection/Inject;";
     private static final String WRAP_OPERATION = "Lcom/llamalad7/mixinextras/injector/wrapoperation/WrapOperation;";
 
-    /** render raycasts twice, then hands the text lambda to drawManaged. */
+    /** extractRenderState draws both columns via extractLines before any chart extractRenderState runs. */
     @Test
-    void renderRaycastsThenDrawsThroughTheTextLambda() throws IOException {
+    void extractRenderStateExtractsLinesBeforeCharts() throws IOException {
         List<String> calls = new ArrayList<>();
-        String lambda = null;
-        for (AbstractInsnNode insn : method(read(OVERLAY), "render", "(Lnet/minecraft/client/gui/GuiGraphics;)V").instructions) {
+        int firstChartCall = Integer.MAX_VALUE;
+        for (AbstractInsnNode insn : method(read(OVERLAY), "extractRenderState", "(Lnet/minecraft/client/gui/GuiGraphicsExtractor;)V").instructions) {
             if (insn instanceof MethodInsnNode call) {
-                calls.add(call.name);
-            } else if (insn instanceof InvokeDynamicInsnNode indy && indy.bsmArgs.length > 1 && indy.bsmArgs[1] instanceof Handle impl) {
-                lambda = impl.getName();
-            }
-        }
-        assertEquals(TEXT_LAMBDA, lambda);
-        assertEquals(2, calls.stream().filter("pick"::equals).count());
-        assertTrue(calls.indexOf("pick") < calls.indexOf("drawManaged"), calls.toString());
-        assertFalse(calls.contains("drawGameInformation") || calls.contains("drawSystemInformation"), calls.toString());
-    }
-
-    /** The lambda collects both lists, posts DebugText and draws both columns; the charts come after them. */
-    @Test
-    void textLambdaDrawsBothColumnsBeforeTheCharts() throws IOException {
-        List<String> calls = new ArrayList<>();
-        for (AbstractInsnNode insn : method(read(OVERLAY), TEXT_LAMBDA, "(Lnet/minecraft/client/gui/GuiGraphics;)V").instructions) {
-            if (insn instanceof MethodInsnNode call) {
+                if (firstChartCall == Integer.MAX_VALUE && call.owner.contains("debugchart/")) {
+                    firstChartCall = calls.size();
+                }
                 calls.add(call.name);
             }
         }
-        int game = calls.indexOf("collectGameInformationText");
-        int system = calls.indexOf("collectSystemInformationText");
-        int post = calls.indexOf("post");
-        int right = calls.lastIndexOf("renderLines");
-        assertTrue(game >= 0 && game < system && system < post && post < calls.indexOf("renderLines"), calls.toString());
-        assertEquals(2, calls.stream().filter("renderLines"::equals).count());
-        assertTrue(right < calls.indexOf("drawChart"), "charts must draw after the cached text: " + calls);
+        assertEquals(2, calls.stream().filter("extractLines"::equals).count(), calls.toString());
+        assertTrue(calls.lastIndexOf("extractLines") < firstChartCall,
+                "charts must extract after both extractLines columns: " + calls);
     }
 
     /** Every injector of the mixin names a method of the patched class and, for INVOKE, a call inside it. */
@@ -105,9 +84,9 @@ class DebugScreenOverlayMixinTargetsTest {
                 }
             }
         }
-        // prBeginFrame, prPick, 3 lambda wraps + prRenderLines, 5 invalidations, the two PrDebugOverlay hooks.
-        assertEquals(13, checked);
-        assertEquals(5, calls);
+        // prExtractLines (extractLines) + 4 methods on prInvalidate
+        assertEquals(5, checked);
+        assertEquals(0, calls);
     }
 
     private static boolean invokes(MethodNode method, String target) {

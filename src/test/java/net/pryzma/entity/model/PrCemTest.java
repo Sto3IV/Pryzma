@@ -50,6 +50,11 @@ class PrCemTest {
         }
 
         @Override
+        public VertexConsumer setColor(int argb) {
+            return this;
+        }
+
+        @Override
         public VertexConsumer setUv(float u, float v) {
             current[3] = u;
             current[4] = v;
@@ -67,10 +72,20 @@ class PrCemTest {
         }
 
         @Override
+        public VertexConsumer setUv3(float u, float v) {
+            return this;
+        }
+
+        @Override
         public VertexConsumer setNormal(float x, float y, float z) {
             current[5] = x;
             current[6] = y;
             current[7] = z;
+            return this;
+        }
+
+        @Override
+        public VertexConsumer setLineWidth(float width) {
             return this;
         }
     }

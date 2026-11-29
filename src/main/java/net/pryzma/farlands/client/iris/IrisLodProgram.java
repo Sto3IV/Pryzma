@@ -129,7 +129,8 @@ final class IrisLodProgram {
          (String)source.getTessEvalSource().orElse(null),
          (String)source.getGeometrySource().orElse(null),
          (String)source.getFragmentSource().orElseThrow(),
-         pipeline.getTextureMap()
+         pipeline.getTextureMap(),
+         pipeline.getTextureOverrides(TextureStage.GBUFFERS_AND_SHADOW)
       );
       return new IrisLodProgram(name, translucent, source, code, pipeline);
    }

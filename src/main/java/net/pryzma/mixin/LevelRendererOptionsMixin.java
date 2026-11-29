@@ -33,7 +33,9 @@ abstract class LevelRendererOptionsMixin {
     }
 
     /** Chunk Updates: section builds run on the Pryzma worker pool, wherever the dispatcher is created. */
-    @ModifyArg(method = "setLevel", at = @At(value = "INVOKE",
+    // Ranni: 26.3 moved SectionRenderDispatcher.<init> out of setLevel into invalidateCompiledGeometry.
+    // Leaving this comment here so neither of us forgets why defaultRequire=0 hid it until PrPerfTest screamed.
+    @ModifyArg(method = "invalidateCompiledGeometry", at = @At(value = "INVOKE",
             target = "Lnet/minecraft/client/renderer/chunk/SectionRenderDispatcher;<init>(Lnet/minecraft/TracingExecutor;Lnet/minecraft/client/renderer/RenderBuffers;Lnet/minecraft/client/renderer/chunk/SectionCompiler;Ljava/util/function/Consumer;)V"),
             index = 0)
     private TracingExecutor prChunkWorkers(TracingExecutor vanilla) {

@@ -6,13 +6,20 @@ import net.pryzma.shader.helpers.Tri;
 import net.pryzma.shader.pipeline.transform.Patch;
 import net.pryzma.shader.shaderpack.texture.TextureStage;
 
+import java.util.Set;
+
 public class TextureStageParameters extends Parameters {
 	private final TextureStage stage;
 	// WARNING: adding new fields requires updating hashCode and equals methods!
 
 	public TextureStageParameters(Patch patch, TextureStage stage,
 								  Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap) {
-		super(patch, textureMap);
+		this(patch, stage, textureMap, Set.of());
+	}
+
+	public TextureStageParameters(Patch patch, TextureStage stage,
+								  Object2ObjectMap<Tri<String, TextureType, TextureStage>, String> textureMap, Set<String> textureOverrides) {
+		super(patch, textureMap, textureOverrides);
 		this.stage = stage;
 	}
 

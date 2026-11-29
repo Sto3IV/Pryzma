@@ -55,6 +55,7 @@ public class StandardMacros {
 		define(standardDefines, "IS_PRYZMA");
 		define(standardDefines, "PRYZMA_VERSION", "20101");
 		define(standardDefines, "IRIS_HAS_TRANSLUCENCY_SORTING");
+		define(standardDefines, "IRIS_INLINE_GLINT");
 		define(standardDefines, "IRIS_TAG_SUPPORT", "2");
 
 		// The Farlands LOD renders through the Distant Horizons contract (dh_* programs, dhDepthTex, dh* uniforms).

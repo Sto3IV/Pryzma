@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Consumer;
-import java.util.function.Predicate;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.AfterEach;
@@ -25,7 +24,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.metadata.MetadataSectionSerializer;
+import net.minecraft.server.packs.metadata.MetadataSectionType;
 import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.server.packs.resources.Resource;
 import net.minecraft.server.packs.resources.ResourceManager;
@@ -180,7 +179,7 @@ class PrFontUtilsTest {
         }
 
         @Override
-        public <T> T getMetadataSection(MetadataSectionSerializer<T> deserializer) {
+        public <T> T getMetadataSection(MetadataSectionType<T> deserializer) {
             return null;
         }
 
@@ -212,12 +211,12 @@ class PrFontUtilsTest {
         }
 
         @Override
-        public Map<Identifier, Resource> listResources(String path, Predicate<Identifier> filter) {
+        public Map<Identifier, Resource> listResources(String path, ResourceManager.Selector filter) {
             return Collections.emptyMap();
         }
 
         @Override
-        public Map<Identifier, List<Resource>> listResourceStacks(String path, Predicate<Identifier> filter) {
+        public Map<Identifier, List<Resource>> listResourceStacks(String path, ResourceManager.Selector filter) {
             return Collections.emptyMap();
         }
 

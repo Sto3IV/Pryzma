@@ -39,5 +39,8 @@ public class MixinDisableFabulousGraphics {
 			// Disable fabulous graphics when shaders are enabled or running on AMD Windows.
 			options.graphicsPreset().set(GraphicsPreset.FANCY);
 		}
+		if (net.pryzma.shader.PryzmaShaders.isPackInUseQuick() && Boolean.TRUE.equals(options.improvedTransparency().get())) {
+			options.improvedTransparency().set(false);
+		}
 	}
 }

@@ -10,7 +10,7 @@ import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL15;
 import org.lwjgl.opengl.GL30;
 
-import com.mojang.blaze3d.platform.GlStateManager;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 
 class PrDebugTrackerTest {
     @Test
@@ -96,8 +96,7 @@ class PrDebugTrackerTest {
         gl.getDeclaredMethod("_glBufferData", int.class, long.class, int.class);
         gl.getDeclaredMethod("_glDeleteBuffers", int.class);
         gl.getDeclaredMethod("_texImage2D", int.class, int.class, int.class, int.class, int.class, int.class, int.class, int.class,
-                IntBuffer.class);
+                ByteBuffer.class);
         gl.getDeclaredMethod("_deleteTexture", int.class);
-        gl.getDeclaredMethod("_deleteTextures", int[].class);
     }
 }

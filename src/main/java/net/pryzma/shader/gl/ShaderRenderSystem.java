@@ -1,10 +1,15 @@
 package net.pryzma.shader.gl;
 
+import com.mojang.blaze3d.ProjectionType;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.backend.opengl.GlDevice;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexSorting;
+import net.minecraft.client.renderer.ProjectionMatrixBuffer;
 import net.pryzma.shader.PryzmaShaders;
 import net.pryzma.shader.gl.sampler.SamplerLimits;
+import net.pryzma.shader.mixin.GpuDeviceAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.Screen;
 import org.jetbrains.annotations.Nullable;
@@ -37,7 +42,9 @@ import java.nio.IntBuffer;
  */
 public class ShaderRenderSystem {
 	private static final int[] emptyArray = new int[SamplerLimits.get().getMaxTextureUnits()];
-	private static Matrix4f backupProjection;
+	private static GpuBufferSlice backupProjection;
+	private static ProjectionMatrixBuffer perspectiveProjectionMatrixBuffer;
+	private static ProjectionType backupProjectionType;
 	private static DSAAccess dsaState;
 	private static boolean hasMultibind;
 	private static boolean supportsCompute;
@@ -59,6 +66,7 @@ public class ShaderRenderSystem {
 		}
 
 		hasMultibind = GL.getCapabilities().OpenGL45 || GL.getCapabilities().GL_ARB_multi_bind;
+		perspectiveProjectionMatrixBuffer = new ProjectionMatrixBuffer("Pryzma shadow map projection");
 
 		supportsCompute = GL.getCapabilities().glDispatchCompute != MemoryUtil.NULL;
 		supportsTesselation = GL.getCapabilities().GL_ARB_tessellation_shader || GL.getCapabilities().OpenGL40;
@@ -107,6 +115,32 @@ public class ShaderRenderSystem {
 	public static void uniformMatrix4fv(int location, boolean transpose, FloatBuffer matrix) {
 		RenderSystem.assertOnRenderThread();
 		GL32C.glUniformMatrix4fv(location, transpose, matrix);
+	}
+
+	public static void uniformMatrix4fv(int location, boolean transpose, float[] matrix) {
+		RenderSystem.assertOnRenderThread();
+		GL32C.glUniformMatrix4fv(location, transpose, matrix);
+	}
+
+	public static void uniformMatrix3fv(int location, boolean transpose, float[] matrix) {
+		RenderSystem.assertOnRenderThread();
+		GL32C.glUniformMatrix3fv(location, transpose, matrix);
+	}
+
+	public static void disableBlend() {
+		for (int i = 0; i < GlStateManager.BLEND_ENABLE.length; i++) {
+			GlStateManager._disableBlend(i);
+		}
+	}
+
+	public static void enableBlend() {
+		for (int i = 0; i < GlStateManager.BLEND_ENABLE.length; i++) {
+			GlStateManager._enableBlend(i);
+		}
+	}
+
+	public static GlDevice getGlDevice() {
+		return (GlDevice) ((GpuDeviceAccessor) RenderSystem.getDevice()).getBackend();
 	}
 
 	public static void copyTexImage2D(int target, int level, int internalFormat, int x, int y, int width, int height, int border) {
@@ -337,11 +371,17 @@ public class ShaderRenderSystem {
 	}
 
 	public static void setShadowProjection(Matrix4f shadowProjection) {
-		RenderSystem.backupProjectionMatrix();
+		backupProjection = RenderSystem.getProjectionMatrixBuffer();
+		backupProjectionType = RenderSystem.getProjectionType();
+		RenderSystem.setProjectionMatrix(perspectiveProjectionMatrixBuffer.getBuffer(shadowProjection), ProjectionType.ORTHOGRAPHIC);
 	}
 
 	public static void restorePlayerProjection() {
-		RenderSystem.restoreProjectionMatrix();
+		if (backupProjection != null) {
+			RenderSystem.setProjectionMatrix(backupProjection, backupProjectionType);
+			backupProjection = null;
+			backupProjectionType = null;
+		}
 	}
 
 	public static void blitFramebuffer(int source, int dest, int offsetX, int offsetY, int width, int height, int offsetX2, int offsetY2, int width2, int height2, int bufferChoice, int filter) {

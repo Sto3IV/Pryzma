@@ -78,6 +78,8 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 	private int currentLocalPosY;
 	@Unique
 	private int currentLocalPosZ;
+	@Unique
+	private int pryzma$entityIdOffset = -1;
 	@Shadow
 	@Final
 	private ByteBufferBuilder buffer;
@@ -91,11 +93,22 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 			return format;
 		}
 
-		if (format == DefaultVertexFormat.BLOCK || format == ShaderVertexFormats.TERRAIN) {
+		if (Thread.currentThread().getName().contains("Render")) {
+			if (!ImmediateState.isRenderingLevel) {
+				return format;
+			}
+		} else if (!((format.equals(DefaultVertexFormat.BLOCK) || format.equals(ShaderVertexFormats.TERRAIN))
+				&& net.pryzma.shader.shaderpack.materialmap.WorldRenderingSettings.INSTANCE.shouldUseExtendedVertexFormat())) {
+			return format;
+		}
+
+		if (format.equals(DefaultVertexFormat.BLOCK) || format.equals(ShaderVertexFormats.TERRAIN)) {
 			return ShaderVertexFormats.TERRAIN;
-		} else if (format == DefaultVertexFormat.ENTITY || format == ShaderVertexFormats.ENTITY) {
+		} else if (format.equals(DefaultVertexFormat.ENTITY) || format.equals(ShaderVertexFormats.ENTITY)) {
 			return ShaderVertexFormats.ENTITY;
-		} else if (format == DefaultVertexFormat.POSITION_COLOR_TEX_LIGHTMAP || format == ShaderVertexFormats.GLYPH) {
+		} else if (format.equals(DefaultVertexFormat.ENTITY_GLINT_SPECIAL) || format.equals(ShaderVertexFormats.ENTITY_GLINT_SPECIAL)) {
+			return ShaderVertexFormats.ENTITY_GLINT_SPECIAL;
+		} else if (format.equals(DefaultVertexFormat.POSITION_TEX_LIGHTMAP_COLOR) || format.equals(ShaderVertexFormats.GLYPH)) {
 			return ShaderVertexFormats.GLYPH;
 		}
 
@@ -104,18 +117,21 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 
 	@Inject(method = "<init>", at = @At("RETURN"))
 	private void pryzma$initExtensionState(ByteBufferBuilder buffer, PrimitiveTopology primitiveTopology, VertexFormat format, CallbackInfo ci) {
-		if (format == ShaderVertexFormats.TERRAIN) {
+		this.pryzma$entityIdOffset = -1;
+		if (format.equals(ShaderVertexFormats.TERRAIN)) {
 			this.extending = true;
 			this.pryzma$isTerrain = true;
 			this.injectNormalAndUV1 = false;
-		} else if (format == ShaderVertexFormats.ENTITY) {
+		} else if (format.equals(ShaderVertexFormats.ENTITY) || format.equals(ShaderVertexFormats.ENTITY_GLINT_SPECIAL)) {
 			this.extending = true;
 			this.pryzma$isTerrain = false;
 			this.injectNormalAndUV1 = false;
-		} else if (format == ShaderVertexFormats.GLYPH) {
+			this.pryzma$entityIdOffset = format.getElement("iris_Entity").offset();
+		} else if (format.equals(ShaderVertexFormats.GLYPH)) {
 			this.extending = true;
 			this.pryzma$isTerrain = false;
 			this.injectNormalAndUV1 = true;
+			this.pryzma$entityIdOffset = format.getElement("iris_Entity").offset();
 		} else {
 			this.extending = false;
 			this.pryzma$isTerrain = false;
@@ -156,11 +172,12 @@ public abstract class MixinBufferBuilder implements VertexConsumer, BlockSensiti
 			long entityOffset = this.vertexPointer + ShaderVertexFormats.ENTITY_ELEMENT.offset();
 			MemoryUtil.memPutShort(entityOffset, (short) block);
 			MemoryUtil.memPutShort(entityOffset + 2, rType);
-		} else {
-			long offset = this.vertexPointer + ShaderVertexFormats.ENTITY_ID_ELEMENT.offset();
+		} else if (this.pryzma$entityIdOffset != -1) {
+			long offset = this.vertexPointer + this.pryzma$entityIdOffset;
 			MemoryUtil.memPutShort(offset, (short) CapturedRenderingState.INSTANCE.getCurrentRenderedEntity());
 			MemoryUtil.memPutShort(offset + 2, (short) CapturedRenderingState.INSTANCE.getCurrentRenderedBlockEntity());
 			MemoryUtil.memPutShort(offset + 4, (short) CapturedRenderingState.INSTANCE.getCurrentRenderedItem());
+			MemoryUtil.memPutShort(offset + 6, (short) 0);
 		}
 	}
 

@@ -28,6 +28,7 @@ import io.github.douira.glsl_transformer.util.Type;
 import net.pryzma.shader.gl.blending.AlphaTest;
 import net.pryzma.shader.gl.shader.ShaderType;
 import net.pryzma.shader.pipeline.transform.parameter.Parameters;
+import net.pryzma.shader.pipeline.transform.parameter.VanillaParameters;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -290,20 +291,22 @@ public class CommonTransformer {
 		// This must be defined and valid in all shader passes, including composite
 		// passes. A shader that relies on this behavior is SEUS v11 - it reads
 		// gl_Fog.color and breaks if it is not properly defined.
-		root.rename("gl_Fog", "iris_Fog");
-		tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
-			"uniform float iris_FogDensity;",
-			"uniform float iris_FogStart;",
-			"uniform float iris_FogEnd;",
-			"uniform vec4 iris_FogColor;",
-			"struct iris_FogParameters {" +
-				"vec4 color;" +
-				"float density;" +
-				"float start;" +
-				"float end;" +
-				"float scale;" +
-				"};",
-			"iris_FogParameters iris_Fog = iris_FogParameters(iris_FogColor, iris_FogDensity, iris_FogStart, iris_FogEnd, 1.0 / (iris_FogEnd - iris_FogStart));");
+		root.rename("gl_Fog", "irisInt_Fog");
+		if (!(parameters instanceof VanillaParameters)) {
+			tree.parseAndInjectNodes(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
+				"uniform float iris_FogDensity;",
+				"uniform float iris_FogStart;",
+				"uniform float iris_FogEnd;",
+				"uniform vec4 iris_FogColor;",
+				"struct iris_FogParameters {" +
+					"vec4 color;" +
+					"float density;" +
+					"float start;" +
+					"float end;" +
+					"float scale;" +
+					"};",
+				"iris_FogParameters irisInt_Fog = iris_FogParameters(iris_FogColor, iris_FogDensity, iris_FogStart, iris_FogEnd, 1.0 / (iris_FogEnd - iris_FogStart));");
+		}
 
 		// TODO: Add similar functions for all legacy texture sampling functions
 		renameFunctionCall(root, "texture2D", "texture");
@@ -370,6 +373,133 @@ public class CommonTransformer {
 			return null;
 		}
 		return new RenameTargetResult(samplerDeclaration, samplerDeclarationMember, gtextureTargets.stream());
+	}
+
+	public static void patchIntegerAttribute(
+		ASTParser t,
+		TranslationUnit tree,
+		Root root,
+		String name,
+		String alias,
+		int components) {
+		if (components == 0) {
+			return;
+		}
+
+		Type dimension = Type.BOOL;
+		for (Identifier id : root.identifierIndex.get(name)) {
+			TypeAndInitDeclaration initDeclaration = (TypeAndInitDeclaration) id.getAncestor(
+				2, 0, TypeAndInitDeclaration.class::isInstance);
+			if (initDeclaration == null) {
+				continue;
+			}
+			DeclarationExternalDeclaration declaration = (DeclarationExternalDeclaration) initDeclaration.getAncestor(
+				1, 0, DeclarationExternalDeclaration.class::isInstance);
+			if (declaration == null) {
+				continue;
+			}
+			if (initDeclaration.getType().getTypeSpecifier() instanceof BuiltinNumericTypeSpecifier numeric) {
+				dimension = numeric.type;
+
+				declaration.detachAndDelete();
+				initDeclaration.detachAndDelete();
+				id.detachAndDelete();
+				break;
+			}
+		}
+
+		if (dimension == Type.BOOL) {
+			return;
+		}
+
+		root.replaceReferenceExpressions(t, name, alias);
+
+		String declaration = switch (dimension) {
+			case FLOAT32 -> "float " + alias + " = float(" + name + ".x);";
+			case INT32 -> "int " + alias + " = " + name + ".x;";
+			case F32VEC2 -> "vec2 " + alias + " = vec2(" + swizzle(name, components, 2, true) + ");";
+			case F32VEC3 -> "vec3 " + alias + " = vec3(" + swizzle(name, components, 3, true) + ");";
+			case F32VEC4 -> "vec4 " + alias + " = vec4(" + swizzle(name, components, 4, true) + ");";
+			case I32VEC2 -> "ivec2 " + alias + " = ivec2(" + swizzle(name, components, 2, false) + ");";
+			case I32VEC3 -> "ivec3 " + alias + " = ivec3(" + swizzle(name, components, 3, false) + ");";
+			case I32VEC4 -> "ivec4 " + alias + " = ivec4(" + swizzle(name, components, 4, false) + ");";
+			default -> throw new IllegalStateException(
+				"Got an invalid format for " + name + " (" + dimension.getCompactName() + ").");
+		};
+
+		tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, declaration);
+		tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
+			"in ivec" + components + " " + name + ";");
+	}
+
+	private static String swizzle(String name, int available, int declared, boolean floating) {
+		StringBuilder builder = new StringBuilder();
+		for (int i = 0; i < declared; i++) {
+			if (i > 0) {
+				builder.append(", ");
+			}
+			if (i < available) {
+				builder.append(name).append('.').append("xyzw".charAt(i));
+			} else if (i == 3) {
+				builder.append(floating ? "1.0" : "1");
+			} else {
+				builder.append(floating ? "0.0" : "0");
+			}
+		}
+		return builder.toString();
+	}
+
+	public static void replaceMidBlock(
+		ASTParser t,
+		TranslationUnit tree,
+		Root root,
+		Parameters parameters) {
+		if (parameters.type.glShaderType != ShaderType.VERTEX || !root.identifierIndex.has("at_midBlock")) {
+			return;
+		}
+
+		Type dimension = Type.F32VEC4;
+		for (Identifier id : root.identifierIndex.get("at_midBlock")) {
+			TypeAndInitDeclaration initDeclaration = (TypeAndInitDeclaration) id.getAncestor(
+				2, 0, TypeAndInitDeclaration.class::isInstance);
+			if (initDeclaration == null) {
+				continue;
+			}
+			DeclarationExternalDeclaration declaration = (DeclarationExternalDeclaration) initDeclaration.getAncestor(
+				1, 0, DeclarationExternalDeclaration.class::isInstance);
+			if (declaration == null) {
+				continue;
+			}
+			if (initDeclaration.getType().getTypeSpecifier() instanceof BuiltinNumericTypeSpecifier numeric) {
+				dimension = numeric.type;
+
+				declaration.detachAndDelete();
+				initDeclaration.detachAndDelete();
+				id.detachAndDelete();
+				break;
+			}
+		}
+
+		root.replaceReferenceExpressions(t, "at_midBlock", "iris_MidBlock");
+
+		switch (dimension) {
+			case FLOAT32:
+				tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "float iris_MidBlock = at_midBlock.x * 127.0;");
+				break;
+			case F32VEC2:
+				tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "vec2 iris_MidBlock = at_midBlock.xy * 127.0;");
+				break;
+			case F32VEC3:
+				tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "vec3 iris_MidBlock = at_midBlock.xyz * 127.0;");
+				break;
+			case F32VEC4:
+				tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "vec4 iris_MidBlock = at_midBlock * 127.0;");
+				break;
+			default:
+				throw new IllegalStateException("Got an invalid format at_midBlock (" + dimension.getCompactName() + ").");
+		}
+
+		tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS, "in vec4 at_midBlock;");
 	}
 
 	public static void applyIntelHd4000Workaround(Root root) {

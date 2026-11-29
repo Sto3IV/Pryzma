@@ -2,11 +2,12 @@ package net.pryzma.command;
 
 import com.mojang.brigadier.Command;
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.builder.RequiredArgumentBuilder;
 import net.minecraft.commands.CommandSourceStack;
-import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerLevel;
@@ -27,14 +28,14 @@ public final class PrCommands {
     }
 
     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-        LiteralArgumentBuilder<CommandSourceStack> root = Commands.literal("pryzma")
+        LiteralArgumentBuilder<CommandSourceStack> root = literal("pryzma")
                 .requires(source -> source.getServer().isSingleplayer() || source.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER));
 
         // Subcommand: pregen
-        root.then(Commands.literal("pregen")
+        root.then(literal("pregen")
                 // /pryzma pregen <radius> [mode]
-                .then(Commands.argument("radius", IntegerArgumentType.integer(1, 256))
-                        .then(Commands.argument("mode", StringArgumentType.word())
+                .then(argument("radius", IntegerArgumentType.integer(1, 256))
+                        .then(argument("mode", StringArgumentType.word())
                                 .suggests((ctx, builder) -> {
                                     builder.suggest("full");
                                     builder.suggest("lod");
@@ -44,9 +45,9 @@ public final class PrCommands {
                                         StringArgumentType.getString(ctx, "mode"))))
                         .executes(ctx -> startPregen(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "radius"), "full")))
                 // /pryzma pregen start <radius> [mode]
-                .then(Commands.literal("start")
-                        .then(Commands.argument("radius", IntegerArgumentType.integer(1, 256))
-                                .then(Commands.argument("mode", StringArgumentType.word())
+                .then(literal("start")
+                        .then(argument("radius", IntegerArgumentType.integer(1, 256))
+                                .then(argument("mode", StringArgumentType.word())
                                         .suggests((ctx, builder) -> {
                                             builder.suggest("full");
                                             builder.suggest("lod");
@@ -56,26 +57,36 @@ public final class PrCommands {
                                                 StringArgumentType.getString(ctx, "mode"))))
                                 .executes(ctx -> startPregen(ctx.getSource(), IntegerArgumentType.getInteger(ctx, "radius"), "full"))))
                 // /pryzma pregen stop
-                .then(Commands.literal("stop")
+                .then(literal("stop")
                         .executes(ctx -> stopPregen(ctx.getSource())))
                 // /pryzma pregen cancel
-                .then(Commands.literal("cancel")
+                .then(literal("cancel")
                         .executes(ctx -> stopPregen(ctx.getSource())))
                 // /pryzma pregen status
-                .then(Commands.literal("status")
+                .then(literal("status")
                         .executes(ctx -> statusPregen(ctx.getSource())))
                 // /pryzma pregen without arguments -> status
                 .executes(ctx -> statusPregen(ctx.getSource()))
         );
 
         // Subcommand: help
-        root.then(Commands.literal("help")
+        root.then(literal("help")
                 .executes(ctx -> sendHelp(ctx.getSource())));
 
         // Fallback root executes: help
         root.executes(ctx -> sendHelp(ctx.getSource()));
 
         dispatcher.register(root);
+    }
+
+    // Celian: Why not just call Commands.literal?
+    // Ranni: Commands.<clinit> pulls Permission -> BuiltInRegistries -> Bootstrap and breaks headless JUnit runs. Delegating straight to Brigadier produces the exact same node.
+    private static LiteralArgumentBuilder<CommandSourceStack> literal(String name) {
+        return LiteralArgumentBuilder.literal(name);
+    }
+
+    private static <T> RequiredArgumentBuilder<CommandSourceStack, T> argument(String name, ArgumentType<T> type) {
+        return RequiredArgumentBuilder.argument(name, type);
     }
 
     private static int startPregen(CommandSourceStack source, int radius, String modeStr) {

@@ -4,6 +4,11 @@ import com.google.common.collect.ImmutableList;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.PoseStack;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
+import com.mojang.renderpearl.api.textures.GpuTextureView;
 import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import net.pryzma.shader.PryzmaShaders;
 import net.pryzma.shader.gl.GLDebug;
@@ -14,6 +19,7 @@ import net.pryzma.shader.mixin.ViewAreaAccessor;
 import net.pryzma.shader.platform.ShaderPlatformHelpers;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.pryzma.shader.pipeline.ShadedWorldRenderingPipeline;
+import net.pryzma.shader.pipeline.WorldRenderingPhase;
 import net.pryzma.shader.shaderpack.programs.ProgramSource;
 import net.pryzma.shader.shaderpack.properties.PackDirectives;
 import net.pryzma.shader.shaderpack.properties.PackShadowDirectives;
@@ -36,8 +42,10 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.chunk.SectionMesh;
+import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
@@ -71,6 +79,8 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalDouble;
 
 public class ShadowRenderer {
 	public static int RESOLUTION;
@@ -544,7 +554,7 @@ public class ShadowRenderer {
 
 		// Render all opaque terrain unless pack requests not to
 		if (shouldRenderTerrain) {
-			((LevelRenderer) levelRenderer).prepareChunkRenders(MODELVIEW, false);
+			renderShadowTerrain((LevelRenderer) levelRenderer, ChunkSectionLayerGroup.OPAQUE, false);
 		}
 
 		// Reset our viewport in case an external renderer overrode it
@@ -594,7 +604,7 @@ public class ShadowRenderer {
 		Profiler.get().popPush("translucent terrain");
 
 		if (shouldRenderTranslucent) {
-			((LevelRenderer) levelRenderer).prepareChunkRenders(MODELVIEW, true);
+			renderShadowTerrain((LevelRenderer) levelRenderer, ChunkSectionLayerGroup.TRANSLUCENT, true);
 		}
 
 		ShaderRenderSystem.restorePlayerProjection();
@@ -670,6 +680,24 @@ public class ShadowRenderer {
 		Profiler.get().pop();
 
 		return shadowBlockEntities;
+	}
+
+	private void renderShadowTerrain(LevelRenderer levelRenderer, ChunkSectionLayerGroup group, boolean translucent) {
+		pipeline.setPhase(translucent ? WorldRenderingPhase.TERRAIN_TRANSLUCENT : WorldRenderingPhase.TERRAIN_SOLID);
+		ChunkSectionsToRender sections = levelRenderer.prepareChunkRenders(MODELVIEW, translucent);
+		Minecraft mc = Minecraft.getInstance();
+		GpuSampler sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, FilterMode.NEAREST, FilterMode.NEAREST, true);
+		GpuTextureView atlas = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();
+		try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+			() -> translucent ? "ShadowTranslucentTerrain" : "ShadowTerrain",
+			mc.gameRenderer.mainRenderTarget().getColorTextureView(),
+			Optional.empty(),
+			mc.gameRenderer.mainRenderTarget().getDepthTextureView(),
+			OptionalDouble.empty())) {
+			RenderSystem.bindDefaultUniforms(renderPass);
+			sections.renderGroup(group, renderPass, sampler, atlas, false);
+		}
+		pipeline.setPhase(WorldRenderingPhase.NONE);
 	}
 
 	private int renderEntities(LevelRendererAccessor levelRenderer, EntityRenderDispatcher dispatcher, SubmitNodeStorage storage, PoseStack modelView, float tickDelta, Frustum frustum, double cameraX, double cameraY, double cameraZ) {

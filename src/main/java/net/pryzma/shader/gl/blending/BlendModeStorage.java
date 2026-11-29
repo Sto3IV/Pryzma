@@ -1,39 +1,40 @@
 package net.pryzma.shader.gl.blending;
 
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import net.pryzma.shader.gl.GlStateManagerAccessor;
 import net.pryzma.shader.gl.ShaderRenderSystem;
-import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL14C;
-import org.lwjgl.opengl.GL20C;
 
 public class BlendModeStorage {
-	private static boolean originalBlendEnable;
+	private static final boolean[] originalBlendEnable = new boolean[GlStateManager.BLEND_ENABLE.length];
 	private static BlendMode originalBlend;
 	private static boolean blendLocked;
+	private static boolean blendUnknown;
 
 	public static boolean isBlendLocked() {
 		return blendLocked;
 	}
 
+	public static boolean isBlendUnknown() {
+		return blendUnknown;
+	}
+
 	public static void overrideBlend(BlendMode override) {
 		if (!blendLocked) {
 			// Only save the previous state if the blend mode wasn't already locked
-			originalBlendEnable = GL11C.glIsEnabled(GL11C.GL_BLEND);
-			originalBlend = new BlendMode(
-				GL11C.glGetInteger(GL14C.GL_BLEND_SRC_RGB),
-				GL11C.glGetInteger(GL14C.GL_BLEND_DST_RGB),
-				GL11C.glGetInteger(GL20C.GL_BLEND_SRC_ALPHA),
-				GL11C.glGetInteger(GL20C.GL_BLEND_DST_ALPHA)
-			);
+			GlStateManager.BlendState blendState = GlStateManagerAccessor.getBLEND();
+
+			System.arraycopy(GlStateManager.BLEND_ENABLE, 0, originalBlendEnable, 0, originalBlendEnable.length);
+			originalBlend = new BlendMode(blendState.srcRgb, blendState.dstRgb, blendState.srcAlpha, blendState.dstAlpha);
 		}
 
 		blendLocked = false;
 
 		if (override == null) {
-			GlStateManager._disableBlend(0);
+			ShaderRenderSystem.disableBlend();
 		} else {
-			GlStateManager._enableBlend(0);
+			ShaderRenderSystem.enableBlend();
 			GlStateManager._blendFuncSeparate(override.srcRgb(), override.dstRgb(), override.srcAlpha(), override.dstAlpha());
+			blendUnknown = false;
 		}
 
 		blendLocked = true;
@@ -42,13 +43,10 @@ public class BlendModeStorage {
 	public static void overrideBufferBlend(int index, BlendMode override) {
 		if (!blendLocked) {
 			// Only save the previous state if the blend mode wasn't already locked
-			originalBlendEnable = GL11C.glIsEnabled(GL11C.GL_BLEND);
-			originalBlend = new BlendMode(
-				GL11C.glGetInteger(GL14C.GL_BLEND_SRC_RGB),
-				GL11C.glGetInteger(GL14C.GL_BLEND_DST_RGB),
-				GL11C.glGetInteger(GL20C.GL_BLEND_SRC_ALPHA),
-				GL11C.glGetInteger(GL20C.GL_BLEND_DST_ALPHA)
-			);
+			GlStateManager.BlendState blendState = GlStateManagerAccessor.getBLEND();
+
+			System.arraycopy(GlStateManager.BLEND_ENABLE, 0, originalBlendEnable, 0, originalBlendEnable.length);
+			originalBlend = new BlendMode(blendState.srcRgb, blendState.dstRgb, blendState.srcAlpha, blendState.dstAlpha);
 		}
 
 		if (override == null) {
@@ -58,11 +56,12 @@ public class BlendModeStorage {
 			ShaderRenderSystem.blendFuncSeparatei(index, override.srcRgb(), override.dstRgb(), override.srcAlpha(), override.dstAlpha());
 		}
 
+		blendUnknown = true;
 		blendLocked = true;
 	}
 
-	public static void deferBlendModeToggle(boolean enabled) {
-		originalBlendEnable = enabled;
+	public static void deferBlendModeToggle(int index, boolean enabled) {
+		originalBlendEnable[index] = enabled;
 	}
 
 	public static void deferBlendFunc(int srcRgb, int dstRgb, int srcAlpha, int dstAlpha) {
@@ -70,21 +69,24 @@ public class BlendModeStorage {
 	}
 
 	public static void restoreBlend() {
-		if (!blendLocked) {
+		if (!blendLocked && !blendUnknown) {
 			return;
 		}
 
 		blendLocked = false;
 
-		if (originalBlendEnable) {
-			GlStateManager._enableBlend(0);
-		} else {
-			GlStateManager._disableBlend(0);
+		for (int i = 0; i < originalBlendEnable.length; i++) {
+			if (originalBlendEnable[i]) {
+				GlStateManager._enableBlend(i);
+			} else {
+				GlStateManager._disableBlend(i);
+			}
 		}
 
 		if (originalBlend != null) {
 			GlStateManager._blendFuncSeparate(originalBlend.srcRgb(), originalBlend.dstRgb(),
 				originalBlend.srcAlpha(), originalBlend.dstAlpha());
 		}
+		blendUnknown = false;
 	}
 }

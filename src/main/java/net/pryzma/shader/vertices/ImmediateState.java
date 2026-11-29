@@ -10,4 +10,7 @@ public class ImmediateState {
 	public static boolean renderWithExtendedVertexFormat = true;
 	public static boolean bypass;
 	public static boolean mergeRendering;
+	public static boolean temporarilyIgnorePass;
+	public static boolean safeToMultiply;
+	public static boolean isRenderingBEs;
 }

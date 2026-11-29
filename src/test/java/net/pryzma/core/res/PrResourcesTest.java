@@ -6,12 +6,16 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -21,8 +25,9 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.packs.PackLocationInfo;
 import net.minecraft.server.packs.PackResources;
 import net.minecraft.server.packs.PackType;
-import net.minecraft.server.packs.PathPackResources;
+import net.minecraft.server.packs.metadata.MetadataSectionType;
 import net.minecraft.server.packs.repository.PackSource;
+import net.minecraft.server.packs.resources.IoSupplier;
 import net.minecraft.server.packs.resources.MultiPackResourceManager;
 import net.minecraft.server.packs.resources.Resource;
 
@@ -34,7 +39,7 @@ class PrResourcesTest {
         return Identifier.withDefaultNamespace(path);
     }
 
-    private PathPackResources pack(String id, Map<String, String> files) throws IOException {
+    private PackResources pack(String id, Map<String, String> files) throws IOException {
         Path root = tmp.resolve(id);
         for (Map.Entry<String, String> f : files.entrySet()) {
             Path file = root.resolve(f.getKey());
@@ -42,7 +47,69 @@ class PrResourcesTest {
             Files.writeString(file, f.getValue(), StandardCharsets.ISO_8859_1);
         }
         Files.createDirectories(root);
-        return new PathPackResources(new PackLocationInfo(id, Component.literal(id), PackSource.DEFAULT, Optional.empty()), root);
+        PackLocationInfo info = new PackLocationInfo(id, Component.literal(id), PackSource.DEFAULT, Optional.empty());
+        return new PackResources() {
+            @Override
+            public IoSupplier<InputStream> getRootResource(String... elements) {
+                Path file = root.resolve(String.join("/", elements));
+                return Files.isRegularFile(file) ? IoSupplier.create(file) : null;
+            }
+
+            @Override
+            public IoSupplier<InputStream> getResource(PackType type, Identifier location) {
+                Path file = root.resolve(type.getDirectory()).resolve(location.getNamespace()).resolve(location.getPath());
+                return Files.isRegularFile(file) ? IoSupplier.create(file) : null;
+            }
+
+            @Override
+            public void listResources(PackType type, String namespace, String path, ResourceOutput output) {
+                Path nsRoot = root.resolve(type.getDirectory()).resolve(namespace);
+                Path base = nsRoot.resolve(path);
+                if (!Files.isDirectory(base)) {
+                    return;
+                }
+                try (Stream<Path> walk = Files.walk(base)) {
+                    walk.filter(Files::isRegularFile).forEach(file -> {
+                        String rel = nsRoot.relativize(file).toString().replace('\\', '/');
+                        Identifier idLoc = Identifier.tryBuild(namespace, rel);
+                        if (idLoc != null) {
+                            output.accept(idLoc, IoSupplier.create(file));
+                        }
+                    });
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+            }
+
+            @Override
+            public Set<String> getNamespaces(PackType type) {
+                Path dir = root.resolve(type.getDirectory());
+                if (!Files.isDirectory(dir)) {
+                    return Set.of();
+                }
+                Set<String> namespaces = new HashSet<>();
+                try (Stream<Path> list = Files.list(dir)) {
+                    list.filter(Files::isDirectory).forEach(p -> namespaces.add(p.getFileName().toString()));
+                } catch (IOException e) {
+                    throw new RuntimeException(e);
+                }
+                return namespaces;
+            }
+
+            @Override
+            public <T> T getMetadataSection(MetadataSectionType<T> deserializer) {
+                return null;
+            }
+
+            @Override
+            public PackLocationInfo location() {
+                return info;
+            }
+
+            @Override
+            public void close() {
+            }
+        };
     }
 
     private PrResources resources(PackResources... lowToHigh) {

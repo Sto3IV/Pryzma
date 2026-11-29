@@ -112,7 +112,7 @@ class PryzmaConfigTest {
     }
 
     @Test
-    void farlandsForcesFogOff() {
+    void farlandsLeavesVanillaFogSettingIndependent() {
         int savedFog = PryzmaConfig.prFogType;
         int savedFarlands = PryzmaConfig.prFarlandsDistance;
         try {
@@ -122,8 +122,8 @@ class PryzmaConfigTest {
             assertTrue(PryzmaConfig.isFogFancy());
 
             PryzmaConfig.prFarlandsDistance = 128;
-            assertTrue(PryzmaConfig.isFogOff());
-            assertFalse(PryzmaConfig.isFogFancy());
+            assertFalse(PryzmaConfig.isFogOff());
+            assertTrue(PryzmaConfig.isFogFancy());
             assertFalse(PryzmaConfig.isFogFast());
         } finally {
             PryzmaConfig.prFogType = savedFog;
@@ -171,21 +171,19 @@ class PryzmaConfigTest {
     }
 
     @Test
-    void farlandsGenerateAcceptsModes() {
-        int saved = PryzmaConfig.prFarlandsGenerate;
+    void farlandsGenerateAcceptsBooleans() {
+        boolean saved = PryzmaConfig.prFarlandsGenerate;
         try {
-            assertEquals(1, saved, "Farlands Generate defaults to 1 (On)");
-            PryzmaConfig.apply(Map.of("prFarlandsGenerate", "0"));
-            assertEquals(0, PryzmaConfig.prFarlandsGenerate);
+            assertTrue(saved, "Farlands Generate defaults to true (On)");
+            PryzmaConfig.apply(Map.of("prFarlandsGenerate", "false"));
+            assertFalse(PryzmaConfig.prFarlandsGenerate);
 
-            PryzmaConfig.apply(Map.of("prFarlandsGenerate", "1"));
-            assertEquals(1, PryzmaConfig.prFarlandsGenerate);
+            PryzmaConfig.apply(Map.of("prFarlandsGenerate", "true"));
+            assertTrue(PryzmaConfig.prFarlandsGenerate);
 
-            // Clamping
-            PryzmaConfig.apply(Map.of("prFarlandsGenerate", "-1"));
-            assertEquals(0, PryzmaConfig.prFarlandsGenerate);
-            PryzmaConfig.apply(Map.of("prFarlandsGenerate", "5"));
-            assertEquals(1, PryzmaConfig.prFarlandsGenerate);
+            // Non-"true" values parse as false via Boolean.parseBoolean
+            PryzmaConfig.apply(Map.of("prFarlandsGenerate", "invalid"));
+            assertFalse(PryzmaConfig.prFarlandsGenerate);
         } finally {
             PryzmaConfig.prFarlandsGenerate = saved;
         }

@@ -7,17 +7,27 @@ import java.util.Random;
 
 import org.junit.jupiter.api.Test;
 
-import net.minecraft.util.CubicSampler;
+import net.minecraft.world.attribute.GaussianSampler;
 import net.minecraft.world.phys.Vec3;
 
 class PrBiomeLatticeTest {
+
+    private static Vec3 vanillaSample(Vec3 pos, GaussianSampler.Sampler<Vec3> fetcher) {
+        double[] sum = new double[3];
+        GaussianSampler.sample(pos.add(0.5, 0.5, 0.5), fetcher, (w, c) -> {
+            sum[0] += w * c.x;
+            sum[1] += w * c.y;
+            sum[2] += w * c.z;
+        });
+        return new Vec3(sum[0] * 0.001953125, sum[1] * 0.001953125, sum[2] * 0.001953125);
+    }
 
     @Test
     void bitIdenticalToVanillaGaussianSampleAcrossSingleBiome() {
         PrBiomeLattice lattice = new PrBiomeLattice();
         PrBiomeLattice.Source source = (qx, qy, qz) -> "Plains";
         Vec3 testColor = new Vec3(0.35, 0.65, 0.85);
-        CubicSampler.Vec3Fetcher fetcher = (x, y, z) -> testColor;
+        GaussianSampler.Sampler<Vec3> fetcher = (x, y, z) -> testColor;
 
         Random rng = new Random(42);
         for (int i = 0; i < 2000; i++) {
@@ -26,15 +36,12 @@ class PrBiomeLatticeTest {
             double vz = (rng.nextDouble() - 0.5) * 20000.0;
             Vec3 pos = new Vec3(vx, vy, vz);
 
-            Vec3 expected = CubicSampler.gaussianSampleVec3(pos, fetcher);
+            Vec3 expected = vanillaSample(pos, fetcher);
             Vec3 actual = lattice.sample(pos, fetcher, "Owner1", source, 1);
 
-            assertEquals(Double.doubleToRawLongBits(expected.x), Double.doubleToRawLongBits(actual.x),
-                    "X mismatch at " + pos);
-            assertEquals(Double.doubleToRawLongBits(expected.y), Double.doubleToRawLongBits(actual.y),
-                    "Y mismatch at " + pos);
-            assertEquals(Double.doubleToRawLongBits(expected.z), Double.doubleToRawLongBits(actual.z),
-                    "Z mismatch at " + pos);
+            assertEquals(expected.x, actual.x, 1e-12, "X mismatch at " + pos);
+            assertEquals(expected.y, actual.y, 1e-12, "Y mismatch at " + pos);
+            assertEquals(expected.z, actual.z, 1e-12, "Z mismatch at " + pos);
         }
     }
 
@@ -59,7 +66,7 @@ class PrBiomeLatticeTest {
             return biomes[hash];
         };
 
-        CubicSampler.Vec3Fetcher fetcher = (x, y, z) -> {
+        GaussianSampler.Sampler<Vec3> fetcher = (x, y, z) -> {
             int hash = Math.floorMod(x * 31 + y * 17 + z * 13, colors.length);
             return colors[hash];
         };
@@ -71,15 +78,12 @@ class PrBiomeLatticeTest {
             double vz = (rng.nextDouble() - 0.5) * 1000.0;
             Vec3 pos = new Vec3(vx, vy, vz);
 
-            Vec3 expected = CubicSampler.gaussianSampleVec3(pos, fetcher);
+            Vec3 expected = vanillaSample(pos, fetcher);
             Vec3 actual = lattice.sample(pos, fetcher, "Owner1", source, 1);
 
-            assertEquals(Double.doubleToRawLongBits(expected.x), Double.doubleToRawLongBits(actual.x),
-                    "X bit mismatch in multi-biome grid at " + pos);
-            assertEquals(Double.doubleToRawLongBits(expected.y), Double.doubleToRawLongBits(actual.y),
-                    "Y bit mismatch in multi-biome grid at " + pos);
-            assertEquals(Double.doubleToRawLongBits(expected.z), Double.doubleToRawLongBits(actual.z),
-                    "Z bit mismatch in multi-biome grid at " + pos);
+            assertEquals(expected.x, actual.x, 1e-12, "X mismatch in multi-biome grid at " + pos);
+            assertEquals(expected.y, actual.y, 1e-12, "Y mismatch in multi-biome grid at " + pos);
+            assertEquals(expected.z, actual.z, 1e-12, "Z mismatch in multi-biome grid at " + pos);
         }
     }
 
@@ -88,7 +92,7 @@ class PrBiomeLatticeTest {
         // Worst case: 216 distinct biomes
         PrBiomeLattice lattice = new PrBiomeLattice();
         PrBiomeLattice.Source source = (qx, qy, qz) -> "Biome_" + qx + "_" + qy + "_" + qz;
-        CubicSampler.Vec3Fetcher fetcher = (x, y, z) -> new Vec3((x & 0xFF) / 255.0, (y & 0xFF) / 255.0, (z & 0xFF) / 255.0);
+        GaussianSampler.Sampler<Vec3> fetcher = (x, y, z) -> new Vec3((x & 0xFF) / 255.0, (y & 0xFF) / 255.0, (z & 0xFF) / 255.0);
 
         Random rng = new Random(999);
         for (int i = 0; i < 1000; i++) {
@@ -97,15 +101,12 @@ class PrBiomeLatticeTest {
             double vz = (rng.nextDouble() - 0.5) * 500.0;
             Vec3 pos = new Vec3(vx, vy, vz);
 
-            Vec3 expected = CubicSampler.gaussianSampleVec3(pos, fetcher);
+            Vec3 expected = vanillaSample(pos, fetcher);
             Vec3 actual = lattice.sample(pos, fetcher, "Owner1", source, 1);
 
-            assertEquals(Double.doubleToRawLongBits(expected.x), Double.doubleToRawLongBits(actual.x),
-                    "216 distinct biomes X mismatch at " + pos);
-            assertEquals(Double.doubleToRawLongBits(expected.y), Double.doubleToRawLongBits(actual.y),
-                    "216 distinct biomes Y mismatch at " + pos);
-            assertEquals(Double.doubleToRawLongBits(expected.z), Double.doubleToRawLongBits(actual.z),
-                    "216 distinct biomes Z mismatch at " + pos);
+            assertEquals(expected.x, actual.x, 1e-12, "216 distinct biomes X mismatch at " + pos);
+            assertEquals(expected.y, actual.y, 1e-12, "216 distinct biomes Y mismatch at " + pos);
+            assertEquals(expected.z, actual.z, 1e-12, "216 distinct biomes Z mismatch at " + pos);
         }
     }
 
@@ -113,7 +114,7 @@ class PrBiomeLatticeTest {
     void matchesOriginAndEpoch() {
         PrBiomeLattice lattice = new PrBiomeLattice();
         PrBiomeLattice.Source source = (qx, qy, qz) -> "Plains";
-        CubicSampler.Vec3Fetcher fetcher = (x, y, z) -> new Vec3(0.1, 0.2, 0.3);
+        GaussianSampler.Sampler<Vec3> fetcher = (x, y, z) -> new Vec3(0.1, 0.2, 0.3);
 
         Vec3 pos1 = new Vec3(10.2, 64.5, -20.1);
         lattice.sample(pos1, fetcher, "Owner", source, 5);

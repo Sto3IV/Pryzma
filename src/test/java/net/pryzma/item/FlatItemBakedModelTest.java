@@ -1,152 +1,94 @@
 package net.pryzma.item;
 
-import net.minecraft.client.renderer.block.model.BakedQuad;
-import net.minecraft.client.renderer.block.model.ItemOverrides;
-import net.minecraft.client.renderer.block.model.ItemTransforms;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
-import net.minecraft.client.resources.model.BakedModel;
-import net.minecraft.core.Direction;
-import net.minecraft.util.RandomSource;
-import net.minecraft.world.level.block.state.BlockState;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
+import org.joml.Vector3f;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.List;
-
-import static org.junit.jupiter.api.Assertions.*;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
+import net.minecraft.client.renderer.rendertype.RenderType;
+import net.minecraft.client.renderer.rendertype.RenderTypes;
+import net.minecraft.client.resources.model.geometry.BakedQuad;
+import net.minecraft.client.resources.model.geometry.ItemQuads;
+import net.minecraft.core.Direction;
 
 class FlatItemBakedModelTest {
 
+    private static final RenderType SOLID_ITEM = RenderTypes.solidMovingBlock();
+    private static final BakedQuad.MaterialInfo SOLID_MATERIAL =
+            new BakedQuad.MaterialInfo(null, ChunkSectionLayer.SOLID, SOLID_ITEM, SOLID_ITEM, SOLID_ITEM, -1, null, 0);
+
     @AfterEach
     void tearDown() {
-        FlatItemBakedModel.clearCache();
+        PrFlatItem.clearCache();
     }
 
-    private static class StubBakedModel implements BakedModel {
-        private final List<BakedQuad> quads;
-
-        StubBakedModel(List<BakedQuad> quads) {
-            this.quads = quads;
-        }
-
-        @Override
-        public List<BakedQuad> getQuads(BlockState state, Direction side, RandomSource rand) {
-            if (side == null) {
-                return quads;
-            }
-            return Collections.emptyList();
-        }
-
-        @Override
-        public boolean useAmbientOcclusion() {
-            return false;
-        }
-
-        @Override
-        public boolean isGui3d() {
-            return false;
-        }
-
-        @Override
-        public boolean usesBlockLight() {
-            return false;
-        }
-
-        @Override
-        public boolean isCustomRenderer() {
-            return false;
-        }
-
-        @Override
-        public TextureAtlasSprite getParticleIcon() {
-            return null;
-        }
-
-        @Override
-        public ItemTransforms getTransforms() {
-            return ItemTransforms.NO_TRANSFORMS;
-        }
-
-        @Override
-        public ItemOverrides getOverrides() {
-            return ItemOverrides.EMPTY;
-        }
-    }
-
-    private BakedQuad createQuad(Direction direction, float z) {
-        int[] vertices = new int[32];
-        int rawZ = Float.floatToRawIntBits(z);
-        for (int v = 0; v < 4; v++) {
-            vertices[v * 8 + 0] = Float.floatToRawIntBits(0.0F); // X
-            vertices[v * 8 + 1] = Float.floatToRawIntBits(0.0F); // Y
-            vertices[v * 8 + 2] = rawZ;                          // Z
-            vertices[v * 8 + 7] = (direction == Direction.SOUTH ? 1 : (direction == Direction.NORTH ? -1 : 0)) << 16;
-        }
-        return new BakedQuad(vertices, -1, direction, null, true, false);
+    private static BakedQuad createQuad(Direction direction, float z) {
+        return new BakedQuad(
+                new Vector3f(0.0F, 0.0F, z),
+                new Vector3f(0.0F, 1.0F, z),
+                new Vector3f(1.0F, 1.0F, z),
+                new Vector3f(1.0F, 0.0F, z),
+                0L, 0L, 0L, 0L,
+                direction,
+                SOLID_MATERIAL);
     }
 
     @Test
-    @DisplayName("FlatItemBakedModel filters out side quads and collapses Z of front/back faces to 0.5F")
+    @DisplayName("PrFlatItem filters out side quads and collapses Z of front/back faces to 0.5F")
     void testFlattenQuads() {
-        List<BakedQuad> originalQuads = new ArrayList<>();
+        ItemQuads originalQuads = ItemQuads.split(List.of(
+                createQuad(Direction.SOUTH, 0.53125F),
+                createQuad(Direction.NORTH, 0.46875F),
+                createQuad(Direction.UP, 0.5F),
+                createQuad(Direction.DOWN, 0.5F),
+                createQuad(Direction.WEST, 0.5F),
+                createQuad(Direction.EAST, 0.5F)));
 
-        BakedQuad southQuad = createQuad(Direction.SOUTH, 0.53125F); // Front face (Z = 8.5/16)
-        BakedQuad northQuad = createQuad(Direction.NORTH, 0.46875F); // Back face (Z = 7.5/16)
-        BakedQuad upQuad = createQuad(Direction.UP, 0.5F);           // Side top edge
-        BakedQuad downQuad = createQuad(Direction.DOWN, 0.5F);       // Side bottom edge
-        BakedQuad westQuad = createQuad(Direction.WEST, 0.5F);       // Side left edge
-        BakedQuad eastQuad = createQuad(Direction.EAST, 0.5F);       // Side right edge
+        ItemQuads flatQuads = PrFlatItem.flatten(originalQuads);
+        assertNotNull(flatQuads);
 
-        originalQuads.add(southQuad);
-        originalQuads.add(northQuad);
-        originalQuads.add(upQuad);
-        originalQuads.add(downQuad);
-        originalQuads.add(westQuad);
-        originalQuads.add(eastQuad);
-
-        StubBakedModel stubOriginal = new StubBakedModel(originalQuads);
-        BakedModel flatModel = FlatItemBakedModel.of(stubOriginal);
-        assertNotNull(flatModel);
-
-        List<BakedQuad> flattened = flatModel.getQuads(null, null, RandomSource.create());
-        // Only SOUTH and NORTH quads should remain (UP, DOWN, WEST, EAST must be stripped)
+        List<BakedQuad> flattened = flatQuads.all();
         assertEquals(2, flattened.size(), "Only front and back faces should be kept");
 
         for (BakedQuad quad : flattened) {
-            assertTrue(quad.getDirection() == Direction.SOUTH || quad.getDirection() == Direction.NORTH,
-                    "Expected only Z-axis quads, got: " + quad.getDirection());
-            int[] v = quad.getVertices();
-            for (int i = 0; i < 4; i++) {
-                float z = Float.intBitsToFloat(v[i * 8 + 2]);
-                assertEquals(0.5F, z, 0.0001F, "Vertex Z must be flattened to 0.5F (0px local thickness)");
+            assertTrue(quad.direction() == Direction.SOUTH || quad.direction() == Direction.NORTH,
+                    "Expected only Z-axis quads, got: " + quad.direction());
+            for (int i = 0; i < BakedQuad.VERTEX_COUNT; i++) {
+                assertEquals(0.5F, quad.position(i).z(), 0.0001F, "Vertex Z must be flattened to 0.5F");
             }
         }
     }
 
     @Test
-    @DisplayName("FlatItemBakedModel returns empty list for directional side face queries")
-    void testSideFaceQueriesReturnEmpty() {
-        StubBakedModel stubOriginal = new StubBakedModel(Collections.emptyList());
-        BakedModel flatModel = FlatItemBakedModel.of(stubOriginal);
+    @DisplayName("PrFlatItem strips all side quads when no Z-axis faces are present")
+    void testSideOnlyQuadsReturnEmpty() {
+        ItemQuads sideOnly = ItemQuads.split(List.of(
+                createQuad(Direction.UP, 0.5F),
+                createQuad(Direction.DOWN, 0.5F),
+                createQuad(Direction.WEST, 0.5F),
+                createQuad(Direction.EAST, 0.5F)));
 
-        assertTrue(flatModel.getQuads(null, Direction.UP, RandomSource.create()).isEmpty());
-        assertTrue(flatModel.getQuads(null, Direction.DOWN, RandomSource.create()).isEmpty());
-        assertTrue(flatModel.getQuads(null, Direction.WEST, RandomSource.create()).isEmpty());
-        assertTrue(flatModel.getQuads(null, Direction.EAST, RandomSource.create()).isEmpty());
+        ItemQuads flattened = PrFlatItem.flatten(sideOnly);
+        assertTrue(flattened.isEmpty());
     }
 
     @Test
-    @DisplayName("FlatItemBakedModel caching returns singleton per original model")
+    @DisplayName("PrFlatItem caching returns singleton per ItemQuads and handles empty/null inputs")
     void testModelCache() {
-        StubBakedModel stubOriginal = new StubBakedModel(Collections.emptyList());
-        BakedModel flat1 = FlatItemBakedModel.of(stubOriginal);
-        BakedModel flat2 = FlatItemBakedModel.of(stubOriginal);
-        assertSame(flat1, flat2, "FlatItemBakedModel.of must cache wrappers");
-        assertSame(flat1, FlatItemBakedModel.of(flat1), "Wrapping an already flat model must return itself");
-        assertNull(FlatItemBakedModel.of(null));
+        ItemQuads original = ItemQuads.split(List.of(createQuad(Direction.SOUTH, 0.53125F)));
+        ItemQuads flat1 = PrFlatItem.flatten(original);
+        ItemQuads flat2 = PrFlatItem.flatten(original);
+        assertSame(flat1, flat2, "PrFlatItem.flatten must cache flattened ItemQuads");
+        assertSame(ItemQuads.EMPTY, PrFlatItem.flatten(ItemQuads.EMPTY));
+        assertNull(PrFlatItem.flatten(null));
     }
 }

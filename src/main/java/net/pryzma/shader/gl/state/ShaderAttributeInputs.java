@@ -1,7 +1,11 @@
 package net.pryzma.shader.gl.state;
 
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.renderpearl.api.vertex.VertexFormatElement;
+
+import java.util.List;
 
 public class ShaderAttributeInputs {
 	private boolean ie;
@@ -12,23 +16,56 @@ public class ShaderAttributeInputs {
 	private boolean normal;
 	private boolean newLines;
 	private boolean glint;
+	private boolean specialGlint;
 	private boolean text;
+	private int entityComponents;
 	// WARNING: adding new fields requires updating hashCode and equals methods!
 
 	public ShaderAttributeInputs(VertexFormat format, boolean isFullbright, boolean isLines, boolean glint, boolean text, boolean ie) {
+		this.ie = ie;
+		this.text = text;
+		this.glint = glint;
+		this.newLines = isLines;
+
 		if (format == DefaultVertexFormat.POSITION_COLOR_NORMAL && !isLines) {
 			newLines = true;
 		}
 
-		this.ie = ie;
-		this.text = text;
-		this.glint = glint;
+		if (format != null) {
+			this.specialGlint = glint && format.contains("UV3");
 
-		this.color = format.contains("Color");
-		this.tex = format.contains("UV0");
-		this.overlay = format.contains("UV1");
-		this.light = format.contains("UV2") && !isFullbright;
-		this.normal = format.contains("Normal");
+			for (VertexFormatElement element : format.getElements()) {
+				String name = element.name();
+
+				if ("Color".equals(name) || "a_Color".equals(name)) {
+					color = true;
+				}
+
+				if ("LineWidth".equals(name)) {
+					newLines = true;
+				}
+
+				if ("UV0".equals(name) || "a_TexCoord".equals(name)) {
+					tex = true;
+				}
+
+				if ("UV1".equals(name)) {
+					overlay = true;
+				}
+
+				if (("UV2".equals(name) || "a_LightAndData".equals(name)) && !isFullbright) {
+					light = true;
+				}
+
+				if ("Normal".equals(name) || "iris_Normal".equals(name)) {
+					normal = true;
+				}
+
+				if ("mc_Entity".equals(name) && (element.format().componentType() == GpuFormat.ComponentType.SINT_16 || element.format().componentType() == GpuFormat.ComponentType.SINT_32)) {
+					entityComponents = element.format().componentCount();
+				}
+			}
+		}
 	}
 
 	public ShaderAttributeInputs(boolean color, boolean tex, boolean overlay, boolean light, boolean normal) {
@@ -67,6 +104,14 @@ public class ShaderAttributeInputs {
 		return glint;
 	}
 
+	public boolean isSpecialGlint() {
+		return specialGlint;
+	}
+
+	public int getEntityComponents() {
+		return entityComponents;
+	}
+
 	@Override
 	public int hashCode() {
 		final int prime = 31;
@@ -78,7 +123,9 @@ public class ShaderAttributeInputs {
 		result = prime * result + (normal ? 1231 : 1237);
 		result = prime * result + (newLines ? 1231 : 1237);
 		result = prime * result + (glint ? 1231 : 1237);
+		result = prime * result + (specialGlint ? 1231 : 1237);
 		result = prime * result + (text ? 1231 : 1237);
+		result = prime * result + entityComponents;
 		return result;
 	}
 
@@ -105,7 +152,11 @@ public class ShaderAttributeInputs {
 			return false;
 		if (glint != other.glint)
 			return false;
-		return text == other.text;
+		if (specialGlint != other.specialGlint)
+			return false;
+		if (text != other.text)
+			return false;
+		return entityComponents == other.entityComponents;
 	}
 
 	public boolean isText() {

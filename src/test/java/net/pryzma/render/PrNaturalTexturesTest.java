@@ -124,7 +124,7 @@ class PrNaturalTexturesTest {
     @Test
     void disabledReturnsOriginalQuads() {
         PryzmaConfig.prNaturalTextures = false;
-        List<net.minecraft.client.renderer.block.model.BakedQuad> quads = Collections.emptyList();
+        List<net.minecraft.client.resources.model.geometry.BakedQuad> quads = Collections.emptyList();
         assertSame(quads, PrNaturalTextures.processQuads(null, new BlockPos(0, 0, 0), Direction.UP, quads));
     }
 }

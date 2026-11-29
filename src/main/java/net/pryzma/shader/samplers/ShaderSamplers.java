@@ -27,7 +27,7 @@ public class ShaderSamplers {
 	public static final int OVERLAY_TEXTURE_UNIT = 1;
 	public static final int LIGHTMAP_TEXTURE_UNIT = 2;
 
-	public static final ImmutableSet<Integer> WORLD_RESERVED_TEXTURE_UNITS = ImmutableSet.of(0, 1, 2);
+	public static final ImmutableSet<Integer> WORLD_RESERVED_TEXTURE_UNITS = ImmutableSet.of(0, 1, 2, net.pryzma.shader.pipeline.programs.PrBindings.AUX_TEXTURE);
 	public static final ImmutableSet<Integer> SODIUM_RESERVED_TEXTURE_UNITS = ImmutableSet.of(0, 2);
 
 	// TODO: In composite programs, there shouldn't be any reserved textures.

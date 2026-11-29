@@ -129,7 +129,33 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.10.2'
 }
 
-tasks.named('compileTestJava').configure { enabled = false }
+tasks.register('compileShaderTestJava', JavaCompile) {
+    group = 'verification'
+    description = 'Compiles shader pipeline unit tests.'
+    source = fileTree('src/test/java') {
+        include 'net/pryzma/shader/**'
+    }
+    classpath = sourceSets.main.output + sourceSets.test.compileClasspath
+    destinationDirectory = layout.buildDirectory.dir('classes/java/shaderTest')
+    javaCompiler = javaToolchains.compilerFor {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+tasks.register('shaderTest', Test) {
+    group = 'verification'
+    description = 'Runs shader pipeline unit tests.'
+    dependsOn 'compileShaderTestJava'
+    testClassesDirs = files(tasks.named('compileShaderTestJava').flatMap { it.destinationDirectory })
+    classpath = files(tasks.named('compileShaderTestJava').flatMap { it.destinationDirectory }) +
+            sourceSets.main.output + sourceSets.test.runtimeClasspath
+    useJUnitPlatform()
+    maxHeapSize = '1g'
+    testLogging {
+        events 'failed'
+        exceptionFormat = 'full'
+    }
+}
 
 tasks.named('test', Test).configure {
     useJUnitPlatform()

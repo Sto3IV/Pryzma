@@ -66,12 +66,13 @@ class PrDynamicLightsTest {
     }
 
     @Test
-    void levelRendererGetLightColorExists() throws Exception {
-        java.lang.reflect.Method m1 = net.minecraft.client.renderer.LevelRenderer.class.getMethod(
-                "getLightColor", net.minecraft.world.level.BlockAndTintGetter.class, net.minecraft.core.BlockPos.class);
+    void lightCoordsUtilGetLightCoordsExist() throws Exception {
+        java.lang.reflect.Method m1 = net.minecraft.util.LightCoordsUtil.class.getMethod(
+                "getLightCoords", net.minecraft.world.level.BlockAndLightGetter.class, net.minecraft.core.BlockPos.class);
         org.junit.jupiter.api.Assertions.assertNotNull(m1);
-        java.lang.reflect.Method m2 = net.minecraft.client.renderer.LevelRenderer.class.getMethod(
-                "getLightColor", net.minecraft.world.level.BlockAndTintGetter.class,
+        java.lang.reflect.Method m2 = net.minecraft.util.LightCoordsUtil.class.getMethod(
+                "getLightCoords", net.minecraft.util.LightCoordsUtil.BrightnessGetter.class,
+                net.minecraft.world.level.BlockAndLightGetter.class,
                 net.minecraft.world.level.block.state.BlockState.class, net.minecraft.core.BlockPos.class);
         org.junit.jupiter.api.Assertions.assertNotNull(m2);
     }

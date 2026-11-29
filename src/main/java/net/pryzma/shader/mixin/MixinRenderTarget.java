@@ -1,8 +1,13 @@
 package net.pryzma.shader.mixin;
 
 import com.mojang.blaze3d.pipeline.RenderTarget;
+import com.mojang.renderpearl.backend.opengl.FrameBufferAttachment;
+import com.mojang.renderpearl.backend.opengl.GlConst;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.renderpearl.backend.opengl.GlTexture;
 import net.pryzma.shader.gl.GLDebug;
+import net.pryzma.shader.gl.ShaderRenderSystem;
+import net.pryzma.shader.mixinterface.RenderTargetInterface;
 import net.pryzma.shader.targets.Blaze3dRenderTargetExt;
 import org.lwjgl.opengl.GL43C;
 import org.spongepowered.asm.mixin.Mixin;
@@ -11,12 +16,14 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
+import java.util.List;
+
 /**
  * Allows PryzmaShaders to detect when the depth texture was re-created, so we can re-attach it
  * to the shader framebuffers. See DeferredWorldRenderingPipeline and RenderTargets.
  */
 @Mixin(RenderTarget.class)
-public class MixinRenderTarget implements Blaze3dRenderTargetExt {
+public class MixinRenderTarget implements Blaze3dRenderTargetExt, RenderTargetInterface {
 	@Unique
 	private int pryzma$depthBufferVersion;
 	@Unique
@@ -47,5 +54,13 @@ public class MixinRenderTarget implements Blaze3dRenderTargetExt {
 	@Override
 	public int pryzma$getColorBufferVersion() {
 		return pryzma$colorBufferVersion;
+	}
+
+	@Override
+	public void pryzma$bindFramebuffer() {
+		RenderTarget self = (RenderTarget) (Object) this;
+		var device = ShaderRenderSystem.getGlDevice();
+		var fbo = device.frameBufferCache().getFbo(device.directStateAccess(), List.of((FrameBufferAttachment) self.getColorTexture()), (FrameBufferAttachment) self.getDepthTexture());
+		GlStateManager._glBindFramebuffer(GlConst.GL_FRAMEBUFFER, fbo);
 	}
 }

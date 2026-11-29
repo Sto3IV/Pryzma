@@ -1,15 +1,18 @@
 package net.pryzma.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
 
 import org.junit.jupiter.api.Test;
 
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.DebugScreenOverlay;
 import net.minecraft.client.renderer.texture.TextureAtlas;
-import net.minecraft.client.renderer.texture.TextureAtlasSprite;
+import net.minecraft.resources.Identifier;
 import net.pryzma.PryzmaConfig;
 import net.pryzma.render.PrAnimations;
 
@@ -51,25 +54,18 @@ class PrDebugOverlayTest {
 
     @Test
     void runningAnimationsFollowTheirSwitches() {
-        TextureAtlasSprite.Ticker plain = new TextureAtlasSprite.Ticker() {
-            @Override
-            public void tickAndUpload() {
-            }
-
-            @Override
-            public void close() {
-            }
-        };
-        List<TextureAtlasSprite.Ticker> tickers = List.of(plain, new PrAnimations.SwitchedTicker(plain, PrAnimations.Kind.WATER),
-                new PrAnimations.SwitchedTicker(plain, PrAnimations.Kind.LAVA));
         int water = PryzmaConfig.prAnimatedWater;
         int lava = PryzmaConfig.prAnimatedLava;
         try {
             PryzmaConfig.prAnimatedWater = 0;
             PryzmaConfig.prAnimatedLava = 0;
-            assertEquals(3, PrAnimations.countRunning(tickers));
+            assertTrue(PrAnimations.kindOf(Identifier.withDefaultNamespace("block/water_still")).enabled());
+            assertTrue(PrAnimations.kindOf(Identifier.withDefaultNamespace("block/lava_still")).enabled());
             PryzmaConfig.prAnimatedWater = 2;
-            assertEquals(2, PrAnimations.countRunning(tickers));
+            assertFalse(PrAnimations.kindOf(Identifier.withDefaultNamespace("block/water_still")).enabled());
+            assertTrue(PrAnimations.kindOf(Identifier.withDefaultNamespace("block/lava_still")).enabled());
+            assertEquals(0, PrAnimations.countRunning(null));
+            assertEquals(0, PrAnimations.countRunning(List.of()));
         } finally {
             PryzmaConfig.prAnimatedWater = water;
             PryzmaConfig.prAnimatedLava = lava;
@@ -108,8 +104,9 @@ class PrDebugOverlayTest {
     /** DebugScreenOverlayMixin and TextureAtlasAccessor: a missing member fails silently or at world load. */
     @Test
     void hookedVanillaMembersExist() throws ReflectiveOperationException {
-        assertEquals(List.class, DebugScreenOverlay.class.getDeclaredMethod("getGameInformation").getReturnType());
-        assertEquals(List.class, DebugScreenOverlay.class.getDeclaredMethod("getSystemInformation").getReturnType());
-        assertEquals(List.class, TextureAtlas.class.getDeclaredField("animatedTextures").getType());
+        assertEquals(void.class, DebugScreenOverlay.class
+                .getDeclaredMethod("extractLines", GuiGraphicsExtractor.class, List.class, boolean.class, int.class)
+                .getReturnType());
+        assertEquals(List.class, TextureAtlas.class.getDeclaredField("animatedTexturesStates").getType());
     }
 }

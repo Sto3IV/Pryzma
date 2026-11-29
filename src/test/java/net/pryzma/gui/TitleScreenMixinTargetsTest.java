@@ -48,8 +48,8 @@ class TitleScreenMixinTargetsTest {
                 adds++;
             }
         }
-        assertEquals(List.of("menu.singleplayer", "menu.multiplayer", "menu.online"), keys);
-        assertEquals(3, adds);
+        assertEquals(List.of("menu.singleplayer", "TW", "menu.multiplayer", "menu.online"), keys);
+        assertEquals(4, adds);
     }
 
     /** prDisableRealmsNotifications and prSkipRealmsNotifications: the gate, and the one no-arg construction in init. */

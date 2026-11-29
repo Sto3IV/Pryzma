@@ -4,52 +4,50 @@ import com.google.common.collect.ImmutableSet;
 import com.google.common.primitives.Ints;
 import com.mojang.blaze3d.vertex.DefaultVertexFormat;
 import com.mojang.renderpearl.api.vertex.VertexFormat;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.pryzma.shader.PryzmaShaders;
+import net.pryzma.shader.gl.GLDebug;
+import net.pryzma.shader.gl.ShaderRenderSystem;
 import net.pryzma.shader.gl.blending.AlphaTest;
 import net.pryzma.shader.gl.blending.BlendModeOverride;
 import net.pryzma.shader.gl.blending.BufferBlendOverride;
 import net.pryzma.shader.gl.framebuffer.GlFramebuffer;
+import net.pryzma.shader.gl.shader.ShaderCompileException;
+import net.pryzma.shader.gl.shader.ShaderType;
 import net.pryzma.shader.gl.state.FogMode;
 import net.pryzma.shader.gl.state.ShaderAttributeInputs;
 import net.pryzma.shader.pipeline.ShadedWorldRenderingPipeline;
 import net.pryzma.shader.pipeline.WorldRenderingPipeline;
 import net.pryzma.shader.pipeline.fallback.ShaderSynthesizer;
+import net.pryzma.shader.pipeline.transform.Patch;
 import net.pryzma.shader.pipeline.transform.PatchShaderType;
 import net.pryzma.shader.pipeline.transform.ShaderPrinter;
 import net.pryzma.shader.pipeline.transform.TransformPatcher;
-import net.pryzma.shader.platform.ShaderPlatformHelpers;
 import net.pryzma.shader.shaderpack.loading.ProgramId;
 import net.pryzma.shader.shaderpack.programs.ProgramSource;
+import net.pryzma.shader.shaderpack.texture.TextureStage;
+import net.pryzma.shader.shadows.ShadowRenderTargets;
 import net.pryzma.shader.uniforms.CommonUniforms;
 import net.pryzma.shader.uniforms.FrameUpdateNotifier;
 import net.pryzma.shader.uniforms.VanillaUniforms;
 import net.pryzma.shader.uniforms.builtin.BuiltinReplacementUniforms;
 import net.pryzma.shader.uniforms.custom.CustomUniforms;
-import net.minecraft.network.chat.Component;
-import net.minecraft.resources.Identifier;
-import net.minecraft.server.packs.PackLocationInfo;
-import net.minecraft.server.packs.PathPackResources;
-import net.minecraft.server.packs.repository.KnownPack;
-import net.minecraft.server.packs.repository.PackSource;
-import net.minecraft.server.packs.resources.Resource;
-import net.minecraft.server.packs.resources.ResourceProvider;
-import org.apache.commons.io.IOUtils;
+import org.lwjgl.opengl.GL20C;
+import org.lwjgl.opengl.KHRDebug;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.function.Supplier;
 
 public class ShaderCreator {
-	public static ExtendedShader create(WorldRenderingPipeline pipeline, String name, ProgramSource source, ProgramId programId, GlFramebuffer writingToBeforeTranslucent,
+	public static ShaderSupplier create(WorldRenderingPipeline pipeline, String name, ShaderKey shaderKey, ProgramSource source, ProgramId programId, GlFramebuffer writingToBeforeTranslucent,
 										GlFramebuffer writingToAfterTranslucent, AlphaTest fallbackAlpha,
 										VertexFormat vertexFormat, ShaderAttributeInputs inputs, FrameUpdateNotifier updateNotifier,
 										ShadedWorldRenderingPipeline parent, Supplier<ImmutableSet<Integer>> flipped, FogMode fogMode, boolean isIntensity,
-										boolean isFullbright, boolean isShadowPass, boolean isLines, CustomUniforms customUniforms) throws IOException {
+										boolean isFullbright, boolean isShadowPass, boolean isLines, CustomUniforms customUniforms, Patch patch) throws IOException {
 		AlphaTest alpha = source.getDirectives().getAlphaTestOverride().orElse(fallbackAlpha);
 		BlendModeOverride blendModeOverride = source.getDirectives().getBlendModeOverride().orElse(programId.getBlendModeOverride());
 
@@ -60,67 +58,14 @@ public class ShaderCreator {
 			source.getTessControlSource().orElse(null),
 			source.getTessEvalSource().orElse(null),
 			source.getFragmentSource().orElseThrow(RuntimeException::new),
-			alpha, isLines, true, inputs, pipeline.getTextureMap());
+			alpha, isLines, shaderKey == ShaderKey.CLOUDS, true, shaderKey.getTerrainMode(), inputs, pipeline.getTextureMap(), pipeline.getTextureOverrides(TextureStage.GBUFFERS_AND_SHADOW));
 		String vertex = transformed.get(PatchShaderType.VERTEX);
 		String geometry = transformed.get(PatchShaderType.GEOMETRY);
 		String tessControl = transformed.get(PatchShaderType.TESS_CONTROL);
 		String tessEval = transformed.get(PatchShaderType.TESS_EVAL);
 		String fragment = transformed.get(PatchShaderType.FRAGMENT);
 
-		String shaderJsonString = String.format("""
-			    {
-			    "blend": {
-			        "func": "add",
-			        "srcrgb": "srcalpha",
-			        "dstrgb": "1-srcalpha"
-			    },
-			    "vertex": "%s",
-			    "fragment": "%s",
-			    "attributes": [
-			        "Position",
-			        "Color",
-			        "UV0",
-			        "UV1",
-			        "UV2",
-			        "Normal"
-			    ],
-			    "uniforms": [
-			        { "name": "iris_TextureMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
-			        { "name": "iris_ModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
-			        { "name": "iris_ModelViewMatInverse", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
-			        { "name": "iris_ProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
-			        { "name": "iris_ProjMatInverse", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
-			        { "name": "iris_NormalMat", "type": "matrix3x3", "count": 9, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0 ] },
-			        { "name": "iris_ChunkOffset", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
-			        { "name": "iris_ColorModulator", "type": "float", "count": 4, "values": [ 1.0, 1.0, 1.0, 1.0 ] },
-			        { "name": "iris_GlintAlpha", "type": "float", "count": 1, "values": [ 1.0 ] },
-			        { "name": "iris_FogStart", "type": "float", "count": 1, "values": [ 0.0 ] },
-			        { "name": "iris_FogEnd", "type": "float", "count": 1, "values": [ 1.0 ] },
-			        { "name": "iris_FogColor", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] },
-			        {
-			                    "name": "iris_OverlayUV",
-			                    "type": "int",
-			                    "count": 2,
-			                    "values": [
-			                        0,
-			                        0
-			                    ]
-			                },
-			                {
-			                    "name": "iris_LightUV",
-			                    "type": "int",
-			                    "count": 2,
-			                    "values": [
-			                        0,
-			                        0
-			                    ]
-			                }
-			    ]
-			}""", name, name);
-
-		ShaderPrinter.printProgram(name).addSources(transformed).addJson(shaderJsonString).print();
-
-		ResourceProvider shaderResourceFactory = new ShaderProgramResourceFactory(shaderJsonString, vertex, geometry, tessControl, tessEval, fragment);
+		ShaderPrinter.printProgram(name).addSources(transformed).print();
 
 		List<BufferBlendOverride> overrides = new ArrayList<>();
 		source.getDirectives().getBufferBlendOverrides().forEach(information -> {
@@ -130,120 +75,184 @@ public class ShaderCreator {
 			}
 		});
 
-		return new ExtendedShader(shaderResourceFactory, name, vertexFormat, tessControl != null || tessEval != null, writingToBeforeTranslucent, writingToAfterTranslucent, blendModeOverride, alpha, uniforms -> {
-			CommonUniforms.addDynamicUniforms(uniforms, FogMode.PER_VERTEX);
-			customUniforms.assignTo(uniforms);
-			BuiltinReplacementUniforms.addBuiltinReplacementUniforms(uniforms);
-			VanillaUniforms.addVanillaUniforms(uniforms);
-		}, (samplerHolder, imageHolder) -> parent.addGbufferOrShadowSamplers(samplerHolder, imageHolder, flipped, isShadowPass, inputs.hasTex(), inputs.hasLight(), inputs.hasOverlay()), isIntensity, parent, overrides, customUniforms);
+		PartialShader id = link(name, vertex, geometry, tessControl, tessEval, fragment, vertexFormat, false);
+
+		VertexFormat finalVertexFormat = vertexFormat;
+		return new ShaderSupplier(shaderKey, id, () -> {
+			try {
+				return new ExtendedShader(id.getFinally(), name, finalVertexFormat, tessControl != null || tessEval != null, writingToBeforeTranslucent, writingToAfterTranslucent, blendModeOverride, alpha, uniforms -> {
+					CommonUniforms.addDynamicUniforms(uniforms, FogMode.PER_VERTEX);
+					customUniforms.assignTo(uniforms);
+					BuiltinReplacementUniforms.addBuiltinReplacementUniforms(uniforms);
+					VanillaUniforms.addVanillaUniforms(uniforms);
+				}, (samplerHolder, imageHolder) -> {
+					parent.addGbufferOrShadowSamplers(samplerHolder, imageHolder, flipped, isShadowPass, inputs.hasTex(), inputs.hasLight(), inputs.hasOverlay());
+				}, shaderKey, parent, overrides, customUniforms, patch);
+			} catch (IOException e) {
+				throw new RuntimeException(e);
+			}
+		});
 	}
 
-	public static FallbackShader createFallback(String name, GlFramebuffer writingToBeforeTranslucent,
+	public static PartialShader link(String name, String vertex, String geometry, String tessControl, String tessEval, String fragment, VertexFormat vertexFormat, boolean isFallback) throws ShaderCompileException {
+		int i = GlStateManager.glCreateProgram();
+		if (i <= 0) {
+			throw new RuntimeException("Could not create shader program (returned program ID " + i + ")");
+		} else {
+			int vertexS = createShader(name, ShaderType.VERTEX, vertex);
+			int geometryS = createShader(name, ShaderType.GEOMETRY, geometry);
+			int tessContS = createShader(name, ShaderType.TESSELATION_CONTROL, tessControl);
+			int tessEvalS = createShader(name, ShaderType.TESSELATION_EVAL, tessEval);
+			int fragS = createShader(name, ShaderType.FRAGMENT, fragment);
+
+			attachIfValid(i, vertexS);
+			attachIfValid(i, geometryS);
+			attachIfValid(i, tessContS);
+			attachIfValid(i, tessEvalS);
+			attachIfValid(i, fragS);
+
+			((VertexFormatExtension) vertexFormat).bindAttributesPryzma(isFallback, i);
+
+			GlStateManager.glLinkProgram(i);
+
+			return new PartialShader(i, vertexS, fragS, geometryS, tessContS, tessEvalS);
+		}
+	}
+
+	private static void attachIfValid(int i, int s) {
+		if (s >= 0) {
+			GlStateManager.glAttachShader(i, s);
+		}
+	}
+
+	private static int createShader(String name, ShaderType shaderType, String source) {
+		if (source == null) return -1;
+
+		int shader = GlStateManager.glCreateShader(shaderType.id);
+		GlStateManager.glShaderSource(shader, source);
+		GlStateManager.glCompileShader(shader);
+		String log = ShaderRenderSystem.getShaderInfoLog(shader);
+
+		if (!log.isEmpty()) {
+			PryzmaShaders.logger.warn("Shader compilation log for " + name + ": " + log);
+		}
+
+		int result = GlStateManager.glGetShaderi(shader, GL20C.GL_COMPILE_STATUS);
+
+		if (result != GL20C.GL_TRUE) {
+			throw new ShaderCompileException(name, log);
+		}
+
+		return shader;
+	}
+
+	public static ShaderSupplier createFallback(String name, ShaderKey shaderKey, GlFramebuffer writingToBeforeTranslucent,
 												GlFramebuffer writingToAfterTranslucent, AlphaTest alpha,
 												VertexFormat vertexFormat, BlendModeOverride blendModeOverride,
 												ShadedWorldRenderingPipeline parent, FogMode fogMode, boolean entityLighting,
 												boolean isGlint, boolean isText, boolean intensityTex, boolean isFullbright) throws IOException {
 		ShaderAttributeInputs inputs = new ShaderAttributeInputs(vertexFormat, isFullbright, false, isGlint, isText, false);
 
-		// TODO: Is this check sound in newer versions?
 		boolean isLeash = vertexFormat == DefaultVertexFormat.POSITION_COLOR_LIGHTMAP;
-		String vertex = ShaderSynthesizer.vsh(true, inputs, fogMode, entityLighting, isLeash);
+		String vertex = ShaderSynthesizer.vsh(true, shaderKey.getTerrainMode(), inputs, fogMode, entityLighting, isLeash);
 		String fragment = ShaderSynthesizer.fsh(inputs, fogMode, alpha, intensityTex, isLeash);
 
-
-		String shaderJsonString = String.format("""
-			    {
-			    "blend": {
-			        "func": "add",
-			        "srcrgb": "srcalpha",
-			        "dstrgb": "1-srcalpha"
-			    },
-			    "vertex": "%s",
-			    "fragment": "%s",
-			    "attributes": [
-			        "Position",
-			        "Color",
-			        "UV0",
-			        "UV1",
-			        "UV2",
-			        "Normal"
-			    ],
-			    "uniforms": [
-			        		{ "name": "TextureMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
-			        		{ "name": "ModelViewMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
-			        		{ "name": "ProjMat", "type": "matrix4x4", "count": 16, "values": [ 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0 ] },
-			        		{ "name": "ChunkOffset", "type": "float", "count": 3, "values": [ 0.0, 0.0, 0.0 ] },
-			        		{ "name": "ColorModulator", "type": "float", "count": 4, "values": [ 1.0, 1.0, 1.0, 1.0 ] },
-			        		{ "name": "GlintAlpha", "type": "float", "count": 1, "values": [ 1.0 ] },
-			        		{ "name": "Light0_Direction", "type": "float", "count": 3, "values": [0.0, 0.0, 0.0] },
-			        		{ "name": "Light1_Direction", "type": "float", "count": 3, "values": [0.0, 0.0, 0.0] },
-			        		{ "name": "FogStart", "type": "float", "count": 1, "values": [ 0.0 ] },
-			        		{ "name": "FogEnd", "type": "float", "count": 1, "values": [ 1.0 ] },
-			        		{ "name": "FogDensity", "type": "float", "count": 1, "values": [ 1.0 ] },
-			        		{ "name": "FogIsExp2", "type": "int", "count": 1, "values": [ 0 ] },
-			        		{ "name": "AlphaTestValue", "type": "float", "count": 1, "values": [ 0.0 ] },
-			        		{ "name": "LineWidth", "type": "float", "count": 1, "values": [ 1.0 ] },
-			        		{ "name": "ScreenSize", "type": "float", "count": 2, "values": [ 1.0, 1.0 ] },
-			        		{ "name": "FogColor", "type": "float", "count": 4, "values": [ 0.0, 0.0, 0.0, 0.0 ] }
-			    ]
-			}""", name, name);
 		ShaderPrinter.printProgram(name)
 			.addSource(PatchShaderType.VERTEX, vertex)
 			.addSource(PatchShaderType.FRAGMENT, fragment)
-			.addJson(shaderJsonString)
 			.print();
 
-		ResourceProvider shaderResourceFactory = new ShaderProgramResourceFactory(shaderJsonString, vertex, null, null, null, fragment);
+		PartialShader id = link(name, vertex, null, null, null, fragment, vertexFormat, true);
 
-		return new FallbackShader(shaderResourceFactory, name, vertexFormat, writingToBeforeTranslucent,
-			writingToAfterTranslucent, blendModeOverride, alpha.reference(), parent);
-	}
+		VertexFormat finalVertexFormat = vertexFormat;
+		return new ShaderSupplier(shaderKey, id, () -> {
+			try {
+				GLDebug.nameObject(KHRDebug.GL_PROGRAM, id.program(), name + "_fallback");
 
-	private record ShaderProgramResourceFactory(String json, String vertex, String geometry, String tessControl,
-											  String tessEval, String fragment) implements ResourceProvider {
-
-		@Override
-		public Optional<Resource> getResource(Identifier id) {
-			final String path = id.getPath();
-
-			if (path.endsWith("json")) {
-				return Optional.of(new StringResource(id, json));
-			} else if (path.endsWith("vsh")) {
-				return Optional.of(new StringResource(id, vertex));
-			} else if (path.endsWith("gsh")) {
-				if (geometry == null) {
-					return Optional.empty();
-				}
-				return Optional.of(new StringResource(id, geometry));
-			} else if (path.endsWith("tcs")) {
-				if (tessControl == null) {
-					return Optional.empty();
-				}
-				return Optional.of(new StringResource(id, tessControl));
-			} else if (path.endsWith("tes")) {
-				if (tessEval == null) {
-					return Optional.empty();
-				}
-				return Optional.of(new StringResource(id, tessEval));
-			} else if (path.endsWith("fsh")) {
-				return Optional.of(new StringResource(id, fragment));
+				return new FallbackShader(id.getFinally(), RenderPipelines.ENTITY_CUTOUT, name, finalVertexFormat, writingToBeforeTranslucent,
+					writingToAfterTranslucent, blendModeOverride, alpha.reference(), parent);
+			} catch (IOException e) {
+				throw new RuntimeException(e);
 			}
-
-			return Optional.empty();
-		}
+		});
 	}
 
-	private static class StringResource extends Resource {
-		private final String content;
+	public static ShaderSupplier createFallbackShadow(String name, ShaderKey shaderKey, Supplier<ShadowRenderTargets> shadowSupplier, AlphaTest alpha,
+													  VertexFormat vertexFormat, BlendModeOverride blendModeOverride,
+													  ShadedWorldRenderingPipeline parent, FogMode fogMode, boolean entityLighting,
+													  boolean isGlint, boolean isText, boolean intensityTex, boolean isFullbright) throws IOException {
+		ShaderAttributeInputs inputs = new ShaderAttributeInputs(vertexFormat, isFullbright, false, isGlint, isText, false);
 
-		private StringResource(Identifier id, String content) {
-			super(new PathPackResources(new PackLocationInfo("<pryzma shaderpack shaders>", Component.literal("pryzma"), PackSource.BUILT_IN, Optional.of(new KnownPack("pryzma", "shader", "1.0"))), ShaderPlatformHelpers.getInstance().getConfigDir()), () -> new ByteArrayInputStream(content.getBytes(StandardCharsets.UTF_8)));
-			this.content = content;
-		}
+		boolean isLeash = vertexFormat == DefaultVertexFormat.POSITION_COLOR_LIGHTMAP;
+		String vertex = ShaderSynthesizer.vsh(true, shaderKey.getTerrainMode(), inputs, fogMode, entityLighting, isLeash);
+		String fragment = ShaderSynthesizer.fsh(inputs, fogMode, alpha, intensityTex, isLeash);
 
-		@Override
-		public InputStream open() {
-			return IOUtils.toInputStream(content, StandardCharsets.UTF_8);
-		}
+		ShaderPrinter.printProgram(name)
+			.addSource(PatchShaderType.VERTEX, vertex)
+			.addSource(PatchShaderType.FRAGMENT, fragment)
+			.print();
+
+		PartialShader id = link(name, vertex, null, null, null, fragment, vertexFormat, true);
+
+		VertexFormat finalVertexFormat = vertexFormat;
+		return new ShaderSupplier(shaderKey, id, () -> {
+			try {
+				GlFramebuffer framebuffer = shadowSupplier.get().createShadowFramebuffer(ImmutableSet.of(), new int[]{0});
+				return new FallbackShader(id.getFinally(), RenderPipelines.ENTITY_CUTOUT, name, finalVertexFormat, framebuffer, framebuffer, blendModeOverride, alpha.reference(), parent);
+			} catch (IOException e) {
+				throw new RuntimeException(e);
+			}
+		});
+	}
+
+	public static ShaderSupplier createShadow(WorldRenderingPipeline pipeline, String name, ShaderKey shaderKey, ProgramSource source, ProgramId programId, Supplier<ShadowRenderTargets> shadowSupplier, AlphaTest fallbackAlpha,
+											  VertexFormat vertexFormat, ShaderAttributeInputs inputs, FrameUpdateNotifier updateNotifier,
+											  ShadedWorldRenderingPipeline parent, Supplier<ImmutableSet<Integer>> flipped, FogMode fogMode, boolean isIntensity,
+											  boolean isFullbright, boolean isShadowPass, boolean isLines, CustomUniforms customUniforms, Patch patchType) throws IOException {
+		AlphaTest alpha = source.getDirectives().getAlphaTestOverride().orElse(fallbackAlpha);
+		BlendModeOverride blendModeOverride = source.getDirectives().getBlendModeOverride().orElse(programId.getBlendModeOverride());
+
+		Map<PatchShaderType, String> transformed = TransformPatcher.patchVanilla(
+			name,
+			source.getVertexSource().orElseThrow(RuntimeException::new),
+			source.getGeometrySource().orElse(null),
+			source.getTessControlSource().orElse(null),
+			source.getTessEvalSource().orElse(null),
+			source.getFragmentSource().orElseThrow(RuntimeException::new),
+			alpha, isLines, shaderKey == ShaderKey.CLOUDS, true, shaderKey.getTerrainMode(), inputs, pipeline.getTextureMap(), pipeline.getTextureOverrides(TextureStage.GBUFFERS_AND_SHADOW));
+		String vertex = transformed.get(PatchShaderType.VERTEX);
+		String geometry = transformed.get(PatchShaderType.GEOMETRY);
+		String tessControl = transformed.get(PatchShaderType.TESS_CONTROL);
+		String tessEval = transformed.get(PatchShaderType.TESS_EVAL);
+		String fragment = transformed.get(PatchShaderType.FRAGMENT);
+
+		ShaderPrinter.printProgram(name).addSources(transformed).print();
+
+		List<BufferBlendOverride> overrides = new ArrayList<>();
+		source.getDirectives().getBufferBlendOverrides().forEach(information -> {
+			int index = Ints.indexOf(source.getDirectives().getDrawBuffers(), information.index());
+			if (index > -1) {
+				overrides.add(new BufferBlendOverride(index, information.blendMode()));
+			}
+		});
+
+		PartialShader id = link(name, vertex, geometry, tessControl, tessEval, fragment, vertexFormat, false);
+
+		VertexFormat finalVertexFormat = vertexFormat;
+		return new ShaderSupplier(shaderKey, id, () -> {
+			GlFramebuffer framebuffer = shadowSupplier.get().createShadowFramebuffer(ImmutableSet.of(), source.getDirectives().hasUnknownDrawBuffers() ? new int[]{0, 1} : source.getDirectives().getDrawBuffers());
+			try {
+				return new ExtendedShader(id.getFinally(), name, finalVertexFormat, tessControl != null || tessEval != null, framebuffer, framebuffer, blendModeOverride, alpha, uniforms -> {
+					CommonUniforms.addDynamicUniforms(uniforms, FogMode.PER_VERTEX);
+					customUniforms.assignTo(uniforms);
+					BuiltinReplacementUniforms.addBuiltinReplacementUniforms(uniforms);
+					VanillaUniforms.addVanillaUniforms(uniforms);
+				}, (samplerHolder, imageHolder) -> {
+					parent.addGbufferOrShadowSamplers(samplerHolder, imageHolder, flipped, isShadowPass, inputs.hasTex(), inputs.hasLight(), inputs.hasOverlay());
+				}, shaderKey, parent, overrides, customUniforms, patchType);
+			} catch (IOException e) {
+				throw new RuntimeException(e);
+			}
+		});
 	}
 }

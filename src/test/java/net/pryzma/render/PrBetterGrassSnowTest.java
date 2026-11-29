@@ -9,8 +9,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import net.minecraft.core.Direction;
-import net.minecraft.util.RandomSource;
-import net.neoforged.neoforge.client.model.data.ModelData;
 import net.pryzma.PryzmaConfig;
 
 class PrBetterGrassSnowTest {
@@ -58,9 +56,9 @@ class PrBetterGrassSnowTest {
         assertNull(PrBetterGrass.getCurrentLevel());
         assertNull(PrBetterGrass.getCurrentPos());
         assertNull(PrBetterGrass.getCurrentState());
-        assertNull(PrBetterGrass.getFaceQuads(null, null, Direction.NORTH, RandomSource.create(), ModelData.EMPTY, null));
-        assertNull(PrBetterGrass.getFaceQuads(null, null, Direction.UP, RandomSource.create(), ModelData.EMPTY, null));
-        assertNull(PrBetterGrass.getFaceQuads(null, null, Direction.DOWN, RandomSource.create(), ModelData.EMPTY, null));
+        assertNull(PrBetterGrass.getFaceQuads(null, Direction.NORTH));
+        assertNull(PrBetterGrass.getFaceQuads(null, Direction.UP));
+        assertNull(PrBetterGrass.getFaceQuads(null, Direction.DOWN));
     }
 
     @Test
