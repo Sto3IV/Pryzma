@@ -214,7 +214,8 @@ public class VanillaTransformer {
 		transform.append(")");
 		root.replaceReferenceExpressions(t, "gl_ModelViewMatrix", transform.toString());
 
-		root.rename("gl_ProjectionMatrix", "iris_ProjMat");
+		CommonTransformer.injectForwardZProjection(t, tree);
+		root.replaceReferenceExpressions(t, "gl_ProjectionMatrix", "pryzma_undoRevZ(iris_ProjMat)");
 		tree.parseAndInjectNode(t, ASTInjectionPoint.BEFORE_DECLARATIONS,
 			"uniform mat4 iris_ProjMat;");
 	}

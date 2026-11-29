@@ -32,6 +32,8 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(LevelRenderer.class)
 public class MixinLevelRenderer {
 	@Shadow
+	private net.minecraft.client.renderer.ViewArea viewArea;
+	@Shadow
 	@Final
 	private LevelRenderState levelRenderState;
 
@@ -44,14 +46,25 @@ public class MixinLevelRenderer {
 	@Unique
 	private CameraRenderState currentCameraRenderState;
 
-	@Inject(method = "render", at = @At("HEAD"))
+
+	@Inject(method = "repositionCamera", at = @At("HEAD"), cancellable = true)
+	private void pryzma$guardRepositionCamera(CameraRenderState camera, CallbackInfo ci) {
+		if (this.viewArea == null) {
+			ci.cancel();
+		}
+	}
+	@Inject(method = "render", at = @At("HEAD"), cancellable = true)
 	private void pryzma$setupPipeline(GraphicsResourceAllocator allocator, boolean tick,
 									CameraRenderState cameraRenderState, GpuBufferSlice bufferSlice,
 									Vector4f clearColor, boolean bl, boolean bl2, CallbackInfo ci) {
+		if (this.viewArea == null) {
+			ci.cancel();
+			return;
+		}
 		this.currentCameraRenderState = cameraRenderState;
 		ShaderTimeUniforms.updateTime();
 		CapturedRenderingState.INSTANCE.setGbufferModelView(cameraRenderState.viewRotationMatrix);
-		CapturedRenderingState.INSTANCE.setGbufferProjection(cameraRenderState.projectionMatrix);
+		CapturedRenderingState.INSTANCE.setGbufferProjection(net.pryzma.shader.helpers.MatrixUtils.undoRevZ(cameraRenderState.projectionMatrix));
 		CapturedRenderingState.INSTANCE.setTickDelta(cameraRenderState.cameraEntityPartialTicks);
 		ClientLevel level = Minecraft.getInstance().level;
 		float time = (float) (level != null ? level.getGameTime() : 0L) + cameraRenderState.cameraEntityPartialTicks;

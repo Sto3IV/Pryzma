@@ -181,29 +181,24 @@ public class ShadowRenderer {
 		return Objects.requireNonNull(Minecraft.getInstance().level);
 	}
 
-	private static float getSkyAngle() {
-		Float angle = getLevel().environmentAttributes().getDimensionValue(EnvironmentAttributes.SUN_ANGLE);
-		return angle != null ? (angle / 360.0F) % 1.0F : 0.0F;
-	}
+	public static float getSunAngle(boolean sun) {
+		float currentAngle = Minecraft.getInstance().gameRenderer.mainCamera().attributeProbe().getValue(sun ? EnvironmentAttributes.SUN_ANGLE : EnvironmentAttributes.MOON_ANGLE, CapturedRenderingState.INSTANCE.getTickDelta());
 
-	private static float getSunAngle() {
-		float skyAngle = getSkyAngle();
+		float c = currentAngle + 90.0f;
 
-		if (skyAngle < 0.75F) {
-			return skyAngle + 0.25F;
-		} else {
-			return skyAngle - 0.75F;
+		if (c < 0) {
+			c += 360;
+		} else if (c > 360) {
+			c -= 360;
 		}
+
+		return c;
 	}
 
 	private static float getShadowAngle() {
-		float shadowAngle = getSunAngle();
+		float shadowAngle = getSunAngle(CelestialUniforms.isDay());
 
-		if (!CelestialUniforms.isDay()) {
-			shadowAngle -= 0.5F;
-		}
-
-		return shadowAngle;
+		return shadowAngle / 360.0f;
 	}
 
 	public void setUsesImages(boolean usesImages) {

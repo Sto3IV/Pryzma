@@ -198,6 +198,7 @@ public class TransformPatcher {
 					}
 					TextureTransformer.transform(transformer, tree, root,
 						parameters.getTextureStage(), parameters.getTextureMap());
+					CommonTransformer.transformDepth(transformer, tree, root, parameters);
 					CompatibilityTransformer.transformEach(transformer, tree, root, parameters);
 				});
 			}
@@ -208,6 +209,7 @@ public class TransformPatcher {
 			if (ShaderLimits.VK_CONFORMANCE) {
 				LayoutTransformer.transformGrouped(transformer, trees, parameters);
 			}
+			CommonTransformer.transformDepthPosition(transformer, trees, parameters);
 		});
 		transformer.setTokenFilter(parseTokenFilter);
 	}

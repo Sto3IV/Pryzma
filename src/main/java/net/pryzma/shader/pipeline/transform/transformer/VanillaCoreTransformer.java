@@ -30,8 +30,9 @@ public class VanillaCoreTransformer {
 		root.rename("gl_ModelViewMatrix", "iris_ModelViewMat");
 		root.rename("modelViewMatrixInverse", "iris_ModelViewMatInverse");
 		root.rename("gl_ModelViewMatrixInverse", "iris_ModelViewMatInverse");
-		root.rename("projectionMatrix", "iris_ProjMat");
-		root.rename("gl_ProjectionMatrix", "iris_ProjMat");
+		CommonTransformer.injectForwardZProjection(t, tree);
+		root.replaceReferenceExpressions(t, "projectionMatrix", "pryzma_undoRevZ(iris_ProjMat)");
+		root.replaceReferenceExpressions(t, "gl_ProjectionMatrix", "pryzma_undoRevZ(iris_ProjMat)");
 		root.rename("projectionMatrixInverse", "iris_ProjMatInverse");
 		root.rename("gl_ProjectionMatrixInverse", "iris_ProjMatInverse");
 		root.rename("textureMatrix", "iris_TextureMat");

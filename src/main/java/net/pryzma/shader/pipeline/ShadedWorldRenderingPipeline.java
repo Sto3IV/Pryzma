@@ -165,6 +165,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 	private final boolean frustumCulling;
 	private final boolean occlusionCulling;
 	private final CloudSetting cloudSetting;
+	private int albedoTex;
 	private final boolean shouldRenderSun;
 	private final boolean shouldRenderWeather;
 	private final boolean shouldRenderWeatherParticles;
@@ -870,7 +871,9 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 			WorldRenderingSettings.INSTANCE.setBlockStateIds(
 				BlockMaterialMapping.createBlockStateIdMap(pack.getIdMap().getBlockProperties(), pack.getIdMap().getTagEntries()));
 			WorldRenderingSettings.INSTANCE.setBlockTypeIds(BlockMaterialMapping.createBlockTypeMap(pack.getIdMap().getBlockRenderTypeMap()));
-			Minecraft.getInstance().levelRenderer.resetLevelRenderData();
+			if (Minecraft.getInstance().levelExtractor != null) {
+				Minecraft.getInstance().levelExtractor.allChanged();
+			}
 			initializedBlockIds = true;
 		}
 
@@ -1026,11 +1029,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 		DimensionType.Skybox skyType = Minecraft.getInstance().level.dimensionType().skybox();
 
 		if (shouldRenderSkyDisc && (skyType == DimensionType.Skybox.OVERWORLD || Minecraft.getInstance().level.dimensionType().hasSkyLight())) {
-			GlStateManager._depthMask(false);
-
-			horizonRenderer.renderHorizon(CapturedRenderingState.INSTANCE.getGbufferModelView(), CapturedRenderingState.INSTANCE.getGbufferProjection());
-
-			GlStateManager._depthMask(true);
+			horizonRenderer.renderHorizon(CapturedRenderingState.INSTANCE.getGbufferModelView(), CapturedRenderingState.INSTANCE.getGbufferProjection(), fogColor);
 		}
 	}
 
@@ -1197,6 +1196,18 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 	@Override
 	public CloudSetting getCloudSetting() {
 		return cloudSetting;
+	}
+
+	@Override
+	public int getAlbedoTex() {
+		return albedoTex;
+	}
+
+	@Override
+	public void onSetAlbedoTex(com.mojang.renderpearl.api.textures.GpuTextureView id) {
+		if (id != null && id.texture() instanceof net.pryzma.shader.mixinterface.GpuTextureInterface gti) {
+			albedoTex = gti.pryzma$getGlId();
+		}
 	}
 
 	@Override

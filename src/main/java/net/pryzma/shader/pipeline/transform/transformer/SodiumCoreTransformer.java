@@ -15,7 +15,8 @@ public class SodiumCoreTransformer {
 		root.rename("alphaTestRef", "iris_currentAlphaTest");
 		root.rename("modelViewMatrix", "iris_ModelViewMatrix");
 		root.rename("modelViewMatrixInverse", "iris_ModelViewMatrixInverse");
-		root.rename("projectionMatrix", "iris_ProjectionMatrix");
+		CommonTransformer.injectForwardZProjection(t, tree);
+		root.replaceReferenceExpressions(t, "projectionMatrix", "pryzma_undoRevZ(iris_ProjectionMatrix)");
 		root.rename("projectionMatrixInverse", "iris_ProjectionMatrixInverse");
 		root.rename("normalMatrix", "iris_NormalMatrix");
 		root.rename("chunkOffset", "u_RegionOffset");

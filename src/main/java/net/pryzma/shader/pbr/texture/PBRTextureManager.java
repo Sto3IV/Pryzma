@@ -5,7 +5,7 @@ import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import net.pryzma.shader.PryzmaShaders;
 import net.pryzma.shader.gl.state.StateUpdateNotifiers;
-import net.pryzma.shader.mixin.GlStateManagerAccessor;
+import net.pryzma.shader.gl.GlStateManagerAccessor;
 import net.pryzma.shader.pbr.TextureTracker;
 import net.pryzma.shader.pbr.loader.PBRTextureLoader;
 import net.pryzma.shader.pbr.loader.PBRTextureLoader.PBRTextureConsumer;

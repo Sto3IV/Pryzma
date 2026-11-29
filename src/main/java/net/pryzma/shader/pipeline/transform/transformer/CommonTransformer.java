@@ -93,6 +93,27 @@ public class CommonTransformer {
 		inputDeclarationTemplateLayout.markIdentifierReplacement("__name");
 	}
 
+	public static void injectForwardZProjection(io.github.douira.glsl_transformer.ast.transform.ASTParser t, io.github.douira.glsl_transformer.ast.node.TranslationUnit tree) {
+		DepthTransformer.injectForwardZProjection(t, tree, com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().isZZeroToOne());
+	}
+
+	public static void transformDepth(io.github.douira.glsl_transformer.ast.transform.ASTParser t, io.github.douira.glsl_transformer.ast.node.TranslationUnit tree, io.github.douira.glsl_transformer.ast.query.Root root, net.pryzma.shader.pipeline.transform.parameter.Parameters parameters) {
+		java.util.Set<String> textureOverrides = new java.util.HashSet<>(parameters.getTextureOverrides());
+		if (parameters.getTextureStage() != net.pryzma.shader.shaderpack.texture.TextureStage.GBUFFERS_AND_SHADOW && (textureOverrides.contains("depthtex0") || textureOverrides.contains("gdepthtex"))) {
+			textureOverrides.add("depthtex0");
+			textureOverrides.add("gdepthtex");
+		}
+		DepthTransformer.transform(t, tree, root, parameters.type, isShadowPass(parameters, parameters.name), com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().isZZeroToOne(), textureOverrides);
+	}
+
+	public static void transformDepthPosition(io.github.douira.glsl_transformer.ast.transform.ASTParser t, java.util.Map<net.pryzma.shader.pipeline.transform.PatchShaderType, io.github.douira.glsl_transformer.ast.node.TranslationUnit> trees, net.pryzma.shader.pipeline.transform.parameter.Parameters parameters) {
+		DepthTransformer.transformPosition(t, trees, com.mojang.blaze3d.systems.RenderSystem.getDevice().getDeviceInfo().isZZeroToOne(), isShadowPass(parameters, parameters.name));
+	}
+
+	public static boolean isShadowPass(net.pryzma.shader.pipeline.transform.parameter.Parameters parameters, String name) {
+		return parameters.getTextureStage() == net.pryzma.shader.shaderpack.texture.TextureStage.GBUFFERS_AND_SHADOW && name != null && (name.equals("shadow") || name.startsWith("shadow_") || name.endsWith("_shadow") || name.startsWith("dh_shadow_"));
+	}
+
 	static void renameFunctionCall(Root root, String oldName, String newName) {
 		root.process(root.identifierIndex.getStream(oldName)
 				.filter(id -> id.getParent() instanceof FunctionCallExpression),

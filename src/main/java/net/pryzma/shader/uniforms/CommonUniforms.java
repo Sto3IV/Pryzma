@@ -8,7 +8,9 @@ import net.pryzma.shader.gl.uniform.DynamicUniformHolder;
 import net.pryzma.shader.gl.uniform.UniformHolder;
 import net.pryzma.shader.helpers.JomlConversions;
 import net.pryzma.shader.layer.GbufferPrograms;
-import net.pryzma.shader.mixin.GlStateManagerAccessor;
+import net.pryzma.shader.gl.GlStateManagerAccessor;
+import net.pryzma.shader.pipeline.WorldRenderingPipeline;
+import net.pryzma.shader.PryzmaShaders;
 import net.pryzma.shader.mixin.texture.TextureAtlasAccessor;
 import net.pryzma.shader.mixinterface.LocalPlayerInterface;
 import net.pryzma.shader.pbr.TextureInfoCache;
@@ -73,7 +75,7 @@ public final class CommonUniforms {
 		// the shader will always be setup (and therefore uniforms will be re-uploaded)
 		// after the texture is changed and before rendering starts.
 		uniforms.uniform2i("atlasSize", () -> {
-			int glId = net.pryzma.shader.mixin.GlStateManagerAccessor.getBoundTexture(0);
+			int glId = GlStateManagerAccessor.getBoundTexture(0);
 
 			AbstractTexture texture = TextureTracker.INSTANCE.getTexture(glId);
 			if (texture instanceof TextureAtlas atlas) {
@@ -85,8 +87,11 @@ public final class CommonUniforms {
 		}, listener -> {
 		});
 
+		uniforms.uniform1i("gtextureId", () -> PryzmaShaders.getPipelineManager().getPipeline().map(WorldRenderingPipeline::getAlbedoTex).orElse(0), StateUpdateNotifiers.bindTextureNotifier);
+		uniforms.uniform1i("textureReloadCount", CapturedRenderingState.INSTANCE::getTextureReloadCount, StateUpdateNotifiers.bindTextureNotifier);
+
 		uniforms.uniform2i("gtextureSize", () -> {
-			int glId = GlStateManagerAccessor.getBoundTexture(0);
+			int glId = PryzmaShaders.getPipelineManager().getPipeline().map(WorldRenderingPipeline::getAlbedoTex).orElse(0);
 
 			TextureInfo info = TextureInfoCache.INSTANCE.getInfo(glId);
 			return new Vector2i(info.getWidth(), info.getHeight());

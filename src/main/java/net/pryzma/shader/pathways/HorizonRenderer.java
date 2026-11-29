@@ -1,151 +1,117 @@
 package net.pryzma.shader.pathways;
 
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.blaze3d.vertex.BufferBuilder;
+import com.mojang.blaze3d.vertex.ByteBufferBuilder;
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.blaze3d.vertex.MeshData;
+import com.mojang.blaze3d.vertex.VertexConsumer;
+import com.mojang.renderpearl.api.vertex.VertexFormat;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.RenderPipelines;
+import org.joml.Matrix4f;
 import org.joml.Matrix4fc;
-import org.lwjgl.BufferUtils;
-import org.lwjgl.opengl.GL11C;
-import org.lwjgl.opengl.GL15C;
-import org.lwjgl.opengl.GL20C;
-import org.lwjgl.opengl.GL30C;
+import org.joml.Vector3f;
+import org.joml.Vector4f;
 
-import java.nio.FloatBuffer;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalInt;
 
 /**
- * Renders an octagonal prism around the world for custom horizon rendering.
- * Adapted for Minecraft 26.3 using direct LWJGL OpenGL geometry buffers.
+ * Renders the sky horizon. Vanilla Minecraft simply uses the "clear color" for its horizon, and then draws a plane
+ * above the player. This class extends the sky rendering so that an inverted octagonal cone is drawn around the player instead,
+ * allowing shaders to perform more advanced sky rendering.
+ * <p>
+ * However, the horizon rendering is designed so that when sky shaders are not being used, it looks almost exactly the
+ * same as vanilla sky rendering, except a few almost entirely imperceptible differences where the walls
+ * of the inverted octagonal cone intersect the top plane.
  */
 public class HorizonRenderer {
+	/**
+	 * The Y coordinate of the top skybox plane. Acts as the upper bound for the horizon cone, since the cone lies
+	 * between the bottom and top skybox planes.
+	 */
 	private static final float TOP = 16.0F;
-	private static final float BOTTOM = -16.0F;
-	private static final float COS_22_5 = (float) Math.cos(Math.toRadians(22.5));
-	private static final float SIN_22_5 = (float) Math.sin(Math.toRadians(22.5));
 
-	private int vao = 0;
-	private int vbo = 0;
-	private int vertexCount = 0;
+	/**
+	 * The Y coordinate of the bottom skybox plane. Acts as the lower bound for the horizon cone, since the cone lies
+	 * between the bottom and top skybox planes.
+	 */
+	private static final float BOTTOM = -16.0F;
+	private final ByteBufferBuilder storage;
+
+	private GpuBuffer buffer;
 	private int currentRenderDistance;
+
+	private int indexCount = -1;
 
 	public HorizonRenderer() {
 		currentRenderDistance = Minecraft.getInstance().options.getEffectiveRenderDistance();
+		this.storage = new ByteBufferBuilder(1024);
+
 		rebuildBuffer();
 	}
 
 	private void rebuildBuffer() {
-		destroy();
+		if (this.buffer != null) {
+			this.buffer.close();
+		}
 
-		// Calculate total vertices needed
-		// 8 prism quads = 32 vertices
-		// Top plane: (384 * 2 / 64 + 1)^2 * 4 ~= 676 * 4 ~= 2704 vertices
-		// Bottom plane: ~= 2704 vertices
-		// Total buffer size: 8192 vertices * 3 floats = 24576 floats
-		FloatBuffer buffer = BufferUtils.createFloatBuffer(32768);
-		vertexCount = 0;
+		BufferBuilder buffer = new BufferBuilder(storage, PrimitiveTopology.TRIANGLE_FAN, DefaultVertexFormat.POSITION);
 
 		buildHorizon(currentRenderDistance * 16, buffer);
-		buffer.flip();
+		MeshData meshData = buffer.buildOrThrow();
 
-		vao = GL30C.glGenVertexArrays();
-		vbo = GL15C.glGenBuffers();
-
-		GL30C.glBindVertexArray(vao);
-		GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vbo);
-		GL15C.glBufferData(GL15C.GL_ARRAY_BUFFER, buffer, GL15C.GL_STATIC_DRAW);
-
-		// Attribute 0: vec3 position
-		GL20C.glEnableVertexAttribArray(0);
-		GL20C.glVertexAttribPointer(0, 3, GL11C.GL_FLOAT, false, 3 * Float.BYTES, 0);
-
-		GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, 0);
-		GL30C.glBindVertexArray(0);
+		this.buffer = RenderSystem.getDevice().createBuffer(() -> "Horizon", GpuBuffer.USAGE_VERTEX | GpuBuffer.USAGE_COPY_DST, meshData.vertexBuffer());
+		this.indexCount = meshData.drawState().indexCount();
+		meshData.close();
+		storage.clear();
 	}
 
-	private void addVertex(FloatBuffer buffer, float x, float y, float z) {
-		buffer.put(x).put(y).put(z);
-		vertexCount++;
-	}
-
-	private void buildQuad(FloatBuffer buffer, float x1, float z1, float x2, float z2) {
-		addVertex(buffer, x1, BOTTOM, z1);
-		addVertex(buffer, x1, TOP, z1);
-		addVertex(buffer, x2, TOP, z2);
-		addVertex(buffer, x2, BOTTOM, z2);
-	}
-
-	private void buildHalf(FloatBuffer buffer, float adjacent, float opposite, boolean invert) {
-		if (invert) {
-			adjacent = -adjacent;
-			opposite = -opposite;
-		}
-
-		buildQuad(buffer, adjacent, -opposite, opposite, -adjacent);
-		buildQuad(buffer, adjacent, opposite, adjacent, -opposite);
-		buildQuad(buffer, opposite, adjacent, adjacent, opposite);
-		buildQuad(buffer, -opposite, adjacent, opposite, adjacent);
-	}
-
-	private void buildOctagonalPrism(FloatBuffer buffer, float adjacent, float opposite) {
-		buildHalf(buffer, adjacent, opposite, false);
-		buildHalf(buffer, adjacent, opposite, true);
-	}
-
-	private void buildRegularOctagonalPrism(FloatBuffer buffer, float radius) {
-		buildOctagonalPrism(buffer, radius * COS_22_5, radius * SIN_22_5);
-	}
-
-	private void buildBottomPlane(FloatBuffer buffer, int radius) {
-		for (int x = -radius; x <= radius; x += 64) {
-			for (int z = -radius; z <= radius; z += 64) {
-				addVertex(buffer, x + 64, BOTTOM, z);
-				addVertex(buffer, x, BOTTOM, z);
-				addVertex(buffer, x, BOTTOM, z + 64);
-				addVertex(buffer, x + 64, BOTTOM, z + 64);
-			}
-		}
-	}
-
-	private void buildTopPlane(FloatBuffer buffer, int radius) {
-		for (int x = -radius; x <= radius; x += 64) {
-			for (int z = -radius; z <= radius; z += 64) {
-				addVertex(buffer, x + 64, TOP, z);
-				addVertex(buffer, x + 64, TOP, z + 64);
-				addVertex(buffer, x, TOP, z + 64);
-				addVertex(buffer, x, TOP, z);
-			}
-		}
-	}
-
-	private void buildHorizon(int radius, FloatBuffer buffer) {
+	private void buildHorizon(int radius, VertexConsumer consumer) {
 		if (radius > 256) {
+			// Prevent the cone from getting too large, this causes issues on some shader packs that modify the vanilla
+			// sky if we don't do this.
 			radius = 256;
 		}
 
-		buildRegularOctagonalPrism(buffer, radius);
-		buildTopPlane(buffer, 384);
-		buildBottomPlane(buffer, 384);
+		consumer.addVertex(0.0F, BOTTOM, 0.0F);
+
+		for (int i = 0; i <= 8; i++) {
+			float angle = (float) (-i * Math.PI / 4.0);
+			float x = (float) (radius * Math.cos(angle));
+			float z = (float) (radius * Math.sin(angle));
+			consumer.addVertex(x, TOP, z);
+		}
 	}
 
-	public void renderHorizon(Matrix4fc modelView, Matrix4fc projection) {
+	public void renderHorizon(Matrix4fc modelView, Matrix4fc projection, Vector4f fogColor) {
 		if (currentRenderDistance != Minecraft.getInstance().options.getEffectiveRenderDistance()) {
 			currentRenderDistance = Minecraft.getInstance().options.getEffectiveRenderDistance();
 			rebuildBuffer();
 		}
 
-		if (vao != 0 && vertexCount > 0) {
-			GL30C.glBindVertexArray(vao);
-			GL11C.glDrawArrays(GL11C.GL_QUADS, 0, vertexCount);
-			GL30C.glBindVertexArray(0);
+		RenderSystem.AutoStorageIndexBuffer indices = RenderSystem.getSequentialBuffer(PrimitiveTopology.TRIANGLE_FAN);
+		GpuBuffer indexBuffer = indices.getBuffer(indexCount);
+		GpuBufferSlice gpuBufferSlice = RenderSystem.getDynamicUniforms().writeTransform((Matrix4f) modelView, fogColor, new Vector3f(), new Matrix4f());
+		try (RenderPass pass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(() -> "Sky", Minecraft.getInstance().gameRenderer.mainRenderTarget().getColorTextureView(), Optional.empty(),
+			Minecraft.getInstance().gameRenderer.mainRenderTarget().getDepthTextureView(), OptionalDouble.empty())) {
+			RenderSystem.bindDefaultUniforms(pass);
+			pass.setUniform("DynamicTransforms", gpuBufferSlice);
+
+			pass.setVertexBuffer(0, buffer.slice());
+			pass.setIndexBuffer(indexBuffer, indices.type());
+			pass.setPipeline(RenderSystem.getCompiledPipeline(RenderPipelines.SKY));
+			pass.drawIndexed(indexCount, 1, 0, 0, 0);
 		}
 	}
 
 	public void destroy() {
-		if (vao != 0) {
-			GL30C.glDeleteVertexArrays(vao);
-			vao = 0;
-		}
-		if (vbo != 0) {
-			GL15C.glDeleteBuffers(vbo);
-			vbo = 0;
-		}
-		vertexCount = 0;
+		buffer.close();
 	}
 }

@@ -35,8 +35,8 @@ public class PipelineManager {
 			pipelinesPerDimension.put(currentDimension, pipeline);
 
 			if (WorldRenderingSettings.INSTANCE.isReloadRequired()) {
-				if (Minecraft.getInstance().levelRenderer != null) {
-					Minecraft.getInstance().levelRenderer.resetLevelRenderData();
+				if (Minecraft.getInstance().levelExtractor != null) {
+					Minecraft.getInstance().levelExtractor.allChanged();
 				}
 
 				WorldRenderingSettings.INSTANCE.clearReloadRequired();

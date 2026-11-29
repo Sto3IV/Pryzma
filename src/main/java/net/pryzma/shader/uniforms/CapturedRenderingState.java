@@ -145,4 +145,18 @@ public class CapturedRenderingState {
 	public void setCloudTime(float cloudTime) {
 		this.cloudTime = cloudTime;
 	}
+
+	private int textureReloadCount = 0;
+
+	public int getTextureReloadCount() {
+		return textureReloadCount;
+	}
+
+	public void onTextureReload() {
+		this.textureReloadCount++;
+	}
+
+	public void resetTextureReloadCount() {
+		this.textureReloadCount = 0;
+	}
 }

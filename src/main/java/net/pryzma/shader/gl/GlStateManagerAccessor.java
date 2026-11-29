@@ -1,4 +1,4 @@
-package net.pryzma.shader.mixin;
+package net.pryzma.shader.gl;
 
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import org.joml.Vector4i;

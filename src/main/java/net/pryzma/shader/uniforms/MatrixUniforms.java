@@ -28,9 +28,9 @@ public final class MatrixUniforms {
 				Mth.equal(directives.getShadowDirectives().getNearPlane(), -1.0f) ? -renderDistanceBlocks() : directives.getShadowDirectives().getNearPlane(),
 				Mth.equal(directives.getShadowDirectives().getFarPlane(), -1.0f) ? renderDistanceBlocks() : directives.getShadowDirectives().getFarPlane()
 			).last().pose()));
-		addShadowMatrix(uniforms, "Projection", () -> ShadowMatrices.createOrthoMatrix(directives.getShadowDirectives().getDistance(),
+		addShadowMatrix(uniforms, "Projection", () -> net.pryzma.shader.helpers.MatrixUtils.toMinusOneToOne(ShadowMatrices.createOrthoMatrix(directives.getShadowDirectives().getDistance(),
 			Mth.equal(directives.getShadowDirectives().getNearPlane(), -1.0f) ? -renderDistanceBlocks() : directives.getShadowDirectives().getNearPlane(),
-			Mth.equal(directives.getShadowDirectives().getFarPlane(), -1.0f) ? renderDistanceBlocks() : directives.getShadowDirectives().getFarPlane()));
+			Mth.equal(directives.getShadowDirectives().getFarPlane(), -1.0f) ? renderDistanceBlocks() : directives.getShadowDirectives().getFarPlane())));
 	}
 
 	private static float renderDistanceBlocks() {

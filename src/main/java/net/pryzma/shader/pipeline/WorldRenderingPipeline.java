@@ -86,4 +86,11 @@ public interface WorldRenderingPipeline {
 	float getSunPathRotation();
 
 	void setIsMainBound(boolean mainBound);
+
+	default int getAlbedoTex() {
+		return 0;
+	}
+
+	default void onSetAlbedoTex(com.mojang.renderpearl.api.textures.GpuTextureView id) {
+	}
 }

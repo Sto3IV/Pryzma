@@ -33,6 +33,10 @@ public abstract class Parameters implements JobParameters {
 		return textureMap;
 	}
 
+	public java.util.Set<String> getTextureOverrides() {
+		return java.util.Set.of();
+	}
+
 	@Override
 	public int hashCode() {
 		final int prime = 31;

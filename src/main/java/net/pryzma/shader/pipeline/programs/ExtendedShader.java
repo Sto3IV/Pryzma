@@ -155,10 +155,15 @@ public class ExtendedShader extends ShaderInstance implements ShaderInstanceInte
 	}
 
 	private void updateMatrices() {
-		if (PROJECTION_MATRIX != null && projectionInverse != null) {
-			projectionInverse.set(tempMatrix4f.set(PROJECTION_MATRIX.getFloatBuffer()).invert().get(tempFloats));
-		} else if (projectionInverse != null) {
-			projectionInverse.set(IDENTITY);
+		if (projectionInverse != null) {
+			org.joml.Matrix4fc proj = net.pryzma.shader.shadows.ShadowRenderingState.areShadowsCurrentlyBeingRendered() ? net.pryzma.shader.helpers.MatrixUtils.undoRevZ(net.pryzma.shader.shadows.ShadowRenderer.PROJECTION) : net.pryzma.shader.uniforms.CapturedRenderingState.INSTANCE.getGbufferProjection();
+			if (proj != null) {
+				projectionInverse.set(proj.invert(tempMatrix4f).get(tempFloats));
+			} else if (PROJECTION_MATRIX != null) {
+				projectionInverse.set(tempMatrix4f.set(PROJECTION_MATRIX.getFloatBuffer()).invert().get(tempFloats));
+			} else {
+				projectionInverse.set(IDENTITY);
+			}
 		}
 
 		if (MODEL_VIEW_MATRIX != null) {
