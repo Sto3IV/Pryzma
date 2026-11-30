@@ -160,12 +160,14 @@ public final class CommonUniforms {
 			.uniform1f(PER_TICK, "rainStrength", CommonUniforms::getRainStrength)
 			.uniform1f(PER_TICK, "wetness", new SmoothedFloat(directives.getWetnessHalfLife(), directives.getDrynessHalfLife(), CommonUniforms::getRainStrength, updateNotifier))
 			.uniform3d(PER_FRAME, "skyColor", CommonUniforms::getSkyColor);
-		if (net.pryzma.farlands.client.iris.IrisState.enabled) {
+		if (net.pryzma.farlands.client.iris.IrisState.active()) {
 			// The Farlands LOD fills the Distant Horizons contract: its pass, in blocks.
 			uniforms
-				.uniform1f(PER_FRAME, "dhFarPlane", () -> net.pryzma.farlands.client.iris.IrisState.far)
-				.uniform1f(PER_FRAME, "dhNearPlane", () -> net.pryzma.farlands.client.iris.IrisState.near)
-				.uniform1i(PER_FRAME, "dhRenderDistance", () -> net.pryzma.farlands.client.iris.IrisState.renderBlocks);
+				.uniform1f(PER_FRAME, "dhFarPlane", () -> net.pryzma.farlands.client.iris.IrisState.enabled ? net.pryzma.farlands.client.iris.IrisState.far : 0.01f)
+				.uniform1f(PER_FRAME, "dhNearPlane", () -> net.pryzma.farlands.client.iris.IrisState.enabled ? net.pryzma.farlands.client.iris.IrisState.near : 0.01f)
+				.uniform1i(PER_FRAME, "dhRenderDistance", () -> net.pryzma.farlands.client.iris.IrisState.enabled
+					? net.pryzma.farlands.client.iris.IrisState.renderBlocks
+					: client.options.getEffectiveRenderDistance());
 		} else {
 			// Distant Horizons values as PryzmaShaders reports them while DH is absent.
 			uniforms

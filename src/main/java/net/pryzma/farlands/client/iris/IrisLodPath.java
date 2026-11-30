@@ -31,6 +31,7 @@ import org.lwjgl.system.MemoryUtil;
 public final class IrisLodPath implements ShaderPath {
    private static final float LOD_NEAR_MAX = 16.0F;
    private static final float LOD_NEAR_SHARE = 0.2F;
+   private static final float[] DEPTH_CLEAR_ZERO = new float[]{0.0F};
    private @Nullable ShadedWorldRenderingPipeline pipeline;
    private @Nullable IrisLodProgram solidProgram;
    private @Nullable IrisLodProgram fluidProgram;
@@ -59,7 +60,7 @@ public final class IrisLodPath implements ShaderPath {
    private int savedArrayBuffer;
    private Matrix4f projection = new Matrix4f();
    private Matrix4fc modelView = new Matrix4f();
-   private boolean wasEnabled = true;
+   private boolean wasEnabled = net.pryzma.farlands.FarlandsSettings.enabled;
 
    @Override
    public boolean active() {
@@ -201,21 +202,26 @@ public final class IrisLodPath implements ShaderPath {
 
    @Override
    public int[] upload(ByteBuffer data, int quads) {
+      // Celian: Why is a stray diagonal streak slicing through foreground terrain whenever Farlands uploads LOD buffers?
+      // Ranni: You were clobbering the active VAO and buffer bindings mid-frame preparation without saving and restoring them.
+      int prevVao = GL11C.glGetInteger(34229);
+      int prevArray = GL11C.glGetInteger(34964);
       int vbo = GL15C.glGenBuffers();
-      GlStateManager._glBindBuffer(34962, vbo);
+      GL15C.glBindBuffer(34962, vbo);
       GL15C.glBufferData(34962, data, 35044);
       int vao = GL30C.glGenVertexArrays();
-      GlStateManager._glBindVertexArray(vao);
-      GlStateManager._glBindBuffer(34962, vbo);
+      GL30C.glBindVertexArray(vao);
+      GL15C.glBindBuffer(34962, vbo);
       GL20C.glEnableVertexAttribArray(0);
       GL30C.glVertexAttribIPointer(0, 4, 5123, 16, 0L);
       GL20C.glEnableVertexAttribArray(1);
       GL20C.glVertexAttribPointer(1, 4, 5121, true, 16, 8L);
       GL20C.glEnableVertexAttribArray(2);
       GL30C.glVertexAttribIPointer(2, 4, 5121, 16, 12L);
-      GlStateManager._glBindVertexArray(0);
-      GlStateManager._glBindBuffer(34962, 0);
       this.ensureIndices(quads);
+      GL15C.glBindBuffer(34963, this.indexBuffer);
+      GL30C.glBindVertexArray(prevVao);
+      GL15C.glBindBuffer(34962, prevArray);
       return new int[]{vbo, vao};
    }
 
@@ -246,9 +252,8 @@ public final class IrisLodPath implements ShaderPath {
                this.indexBuffer = GL15C.glGenBuffers();
             }
 
-            GlStateManager._glBindBuffer(34963, this.indexBuffer);
+            GL15C.glBindBuffer(34963, this.indexBuffer);
             GL15C.glBufferData(34963, data, 35044);
-            GlStateManager._glBindBuffer(34963, 0);
          } finally {
             MemoryUtil.memFree(data);
          }
@@ -262,7 +267,9 @@ public final class IrisLodPath implements ShaderPath {
       this.previousDraw = GL11C.glGetInteger(36006);
       this.previousRead = GL11C.glGetInteger(36010);
       this.ensureDepth();
-      boolean reverse = false;
+      // Celian: Why are water reflections drawing dark seams along distant terrain edges?
+      // Ranni: DepthTransformer flips Farlands shaders into Reverse-Z, while this buffer stayed cleared to 1.0 with GL_LEQUAL.
+      boolean reverse = true;
       this.saveState();
       GlFramebuffer target = fluid ? this.fluidTarget : this.solidTarget;
       target.addDepthAttachmentBypass(this.depth.getTextureId());
@@ -286,7 +293,7 @@ public final class IrisLodPath implements ShaderPath {
       }
 
       if (!fluid) {
-         GL30C.glClearBufferfv(6145, 0, new float[]{reverse ? 0.0F : 1.0F});
+         GL30C.glClearBufferfv(6145, 0, DEPTH_CLEAR_ZERO);
          GL11C.glEnable(2884);
       } else {
          GL11C.glDisable(2884);
@@ -334,7 +341,7 @@ public final class IrisLodPath implements ShaderPath {
          this.solidTarget.addDepthAttachmentBypass(this.depth.getTextureId());
          this.solidTarget.bind();
          GL11C.glDepthMask(true);
-         GL30C.glClearBufferfv(6145, 0, new float[]{1.0F});
+         GL30C.glClearBufferfv(6145, 0, DEPTH_CLEAR_ZERO);
          GL11C.glDepthMask(mask);
          if (this.depthNoTranslucent != null) {
             GL43C.glCopyImageSubData(

@@ -95,7 +95,7 @@ public class ShaderSamplers {
 
 		// Distant Horizons depths: the Farlands LOD's while its option is on (the pack then sees DISTANT_HORIZONS),
 		// no texture otherwise. Programs are rebuilt when the option changes, so the choice is made once here.
-		if (net.pryzma.farlands.client.iris.IrisState.enabled && pipeline instanceof ShadedWorldRenderingPipeline shaded) {
+		if (net.pryzma.farlands.client.iris.IrisState.active() && pipeline instanceof ShadedWorldRenderingPipeline shaded) {
 			samplers.addDynamicSampler(TextureType.TEXTURE_2D, () -> shaded.farlandsDepthTexture(false), null, "dhDepthTex", "dhDepthTex0");
 			samplers.addDynamicSampler(TextureType.TEXTURE_2D, () -> shaded.farlandsDepthTexture(true), null, "dhDepthTex1");
 		} else {

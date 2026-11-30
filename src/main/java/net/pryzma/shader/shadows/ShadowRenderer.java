@@ -697,9 +697,13 @@ public class ShadowRenderer {
 		return shadowBlockEntities;
 	}
 
+	// Celian: Why is DynamicGpuData nuking Chunk Sections from 2048 down to 2 twice every single frame?
+	// Ranni: Main terrain uses multidrawindirect while the shadow pass kept begging for legacy UBO slices. Match the active mode so the buffer actually survives a frame.
 	private void renderShadowTerrain(LevelRenderer levelRenderer, ChunkSectionLayerGroup group, boolean translucent) {
 		pipeline.setPhase(translucent ? WorldRenderingPhase.TERRAIN_TRANSLUCENT : WorldRenderingPhase.TERRAIN_SOLID);
-		ChunkSectionsToRender sections = levelRenderer.prepareChunkRenders(MODELVIEW, translucent);
+		ChunkSectionsToRender sections = levelRenderer.isChunkRenderingUsingMultiDrawIndirect()
+			? levelRenderer.prepareChunkRendersIndirect(MODELVIEW, translucent)
+			: levelRenderer.prepareChunkRenders(MODELVIEW, translucent);
 		Minecraft mc = Minecraft.getInstance();
 		GpuSampler sampler = RenderSystem.getSamplerCache().getSampler(AddressMode.CLAMP_TO_EDGE, AddressMode.CLAMP_TO_EDGE, FilterMode.NEAREST, FilterMode.NEAREST, true);
 		GpuTextureView atlas = mc.getTextureManager().getTexture(TextureAtlas.LOCATION_BLOCKS).getTextureView();

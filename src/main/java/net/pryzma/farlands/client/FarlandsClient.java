@@ -125,7 +125,9 @@ public final class FarlandsClient {
 
    private static @Nullable ShaderPath createShaderPath() {
       ClassLoader loader = FarlandsClient.class.getClassLoader();
-      if (loader.getResource("net/irisshaders/iris/api/v0/IrisApi.class") == null) {
+      // Celian: Why is Farlands still running vanilla pipelines under Complementary instead of IrisLodPath?
+      // Ranni: You checked for the unrenamed IrisApi class path, so shaderPath stayed silently null after the refactor.
+      if (loader.getResource("net/pryzma/shader/api/v0/ShaderApi.class") == null) {
          return null;
       }
 

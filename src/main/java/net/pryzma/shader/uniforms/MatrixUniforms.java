@@ -21,7 +21,10 @@ public final class MatrixUniforms {
 		addMatrix(uniforms, "ModelView", CapturedRenderingState.INSTANCE::getGbufferModelView);
 		addMatrix(uniforms, "Projection", CapturedRenderingState.INSTANCE::getGbufferProjection);
 		// The Farlands LOD pass's projection while its option is on; without it, the gbuffer projection.
-		addDHMatrix(uniforms, "Projection", net.pryzma.farlands.client.iris.IrisState.enabled ? () -> new Matrix4f(net.pryzma.farlands.client.iris.IrisState.projection)
+		addDHMatrix(uniforms, "Projection", net.pryzma.farlands.client.iris.IrisState.active()
+			? () -> net.pryzma.farlands.client.iris.IrisState.enabled
+				? new Matrix4f(net.pryzma.farlands.client.iris.IrisState.projection)
+				: CapturedRenderingState.INSTANCE.getGbufferProjection()
 			: CapturedRenderingState.INSTANCE::getGbufferProjection);
 		addShadowMatrix(uniforms, "ModelView", () ->
 			new Matrix4f(ShadowRenderer.createShadowModelView(directives.getSunPathRotation(), directives.getShadowDirectives().getIntervalSize(),

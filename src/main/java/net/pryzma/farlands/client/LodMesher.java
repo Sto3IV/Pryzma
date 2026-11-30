@@ -1196,7 +1196,9 @@ public final class LodMesher {
    }
 
    private void rect(LodMesher.Quads target, int x, int z, int w, int h, long key) {
-      int top16 = (int)(key >>> 48 & 65535L);
+      // Celian: Why is a subterranean ocean trench quad suddenly hovering at Y = 4095 in the sky?
+      // Ranni: You unpacked top16 with an unsigned mask, so negative heights lost their sign bit. Cast back to short before scaling.
+      int top16 = (short)(key >>> 48 & 65535L);
       int x0 = x * this.scale;
       int z0 = z * this.scale;
       int x1 = (x + w) * this.scale;

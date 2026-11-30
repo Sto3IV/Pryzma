@@ -59,7 +59,7 @@ public class StandardMacros {
 		define(standardDefines, "IRIS_TAG_SUPPORT", "2");
 
 		// The Farlands LOD renders through the Distant Horizons contract (dh_* programs, dhDepthTex, dh* uniforms).
-		if (net.pryzma.farlands.client.iris.IrisState.enabled) {
+		if (net.pryzma.farlands.client.iris.IrisState.active()) {
 			define(standardDefines, "DISTANT_HORIZONS");
 		}
 
