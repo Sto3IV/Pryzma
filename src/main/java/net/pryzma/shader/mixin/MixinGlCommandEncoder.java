@@ -102,6 +102,7 @@ public class MixinGlCommandEncoder {
 
 			BlendModeOverride.restore();
 			ShaderRenderSystem.disableBlend();
+			ShaderRenderSystem.unbindAllSamplers();
 			((RenderPassInterface) glRenderPass).pryzma$getCustomPass().setupState();
 
 			if (glRenderPass.isScissorEnabled()) {
@@ -123,6 +124,12 @@ public class MixinGlCommandEncoder {
 		if (glRenderPass.pipeline != null && glRenderPass.pipeline.program() instanceof PrProgram) {
 			((RenderPassInterface) glRenderPass).pryzma$skipNullUniforms();
 		}
+	}
+
+	@Redirect(method = "setupDraw", at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL33C;glBindSampler(II)V"))
+	private void pryzma$trackExternalSampler(int unit, int sampler) {
+		GL33C.glBindSampler(unit, sampler);
+		ShaderRenderSystem.onExternalSamplerBound(unit, sampler);
 	}
 
 	@Inject(method = "setupDraw", at = @At("RETURN"))

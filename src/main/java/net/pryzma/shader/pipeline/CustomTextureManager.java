@@ -1,5 +1,8 @@
 package net.pryzma.shader.pipeline;
 
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
+import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMaps;
@@ -28,6 +31,8 @@ import net.minecraft.client.renderer.texture.TextureAtlas;
 import net.minecraft.client.renderer.texture.TextureManager;
 import net.minecraft.resources.Identifier;
 import org.apache.commons.io.FilenameUtils;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL13C;
 import org.lwjgl.opengl.GL46C;
 
 import java.io.IOException;
@@ -143,10 +148,7 @@ public class CustomTextureManager {
 				//     and we could end up holding on to a deleted texture unless we added special code to handle resource
 				//     reloads. Re-fetching the texture from the TextureManager every time is the most robust approach for
 				//     now.
-				return new TextureWrapper(() -> {
-					AbstractTexture texture = textureManager.getTexture(textureLocation);
-					return getTextureGlId(texture, textureManager);
-				}, TextureType.TEXTURE_2D);
+				return wrapResourceTexture(textureManager, textureLocation);
 			} else {
 				location = location.substring(0, extensionIndex - pbrType.getSuffix().length()) + location.substring(extensionIndex);
 				Identifier textureLocation = Identifier.fromNamespaceAndPath(namespace, location);
@@ -179,6 +181,45 @@ public class CustomTextureManager {
 			}
 		}
 		throw new IllegalArgumentException("Don't know texture type!");
+	}
+
+	private static TextureAccess wrapResourceTexture(TextureManager textureManager, Identifier textureLocation) {
+		final int[] syncedId = { -1 };
+		final GpuSampler[] syncedSampler = { null };
+		return new TextureWrapper(() -> {
+			AbstractTexture texture = textureManager.getTexture(textureLocation);
+			if (texture != null && texture.getTexture() instanceof com.mojang.renderpearl.backend.opengl.GlTexture gl) {
+				int glId = gl.glId();
+				GpuSampler sampler = texture.getSampler();
+				if (glId != syncedId[0] || sampler != syncedSampler[0]) {
+					syncTextureSampler(glId, gl, sampler);
+					syncedId[0] = glId;
+					syncedSampler[0] = sampler;
+				}
+				return glId;
+			}
+			return getTextureGlId(null, textureManager);
+		}, TextureType.TEXTURE_2D);
+	}
+
+	private static void syncTextureSampler(int textureId, com.mojang.renderpearl.backend.opengl.GlTexture gl, GpuSampler sampler) {
+		if (textureId <= 0 || sampler == null) {
+			return;
+		}
+		boolean hasMipmaps = gl.getMipLevels() > 1 && (sampler.getMaxLod().isEmpty() || sampler.getMaxLod().getAsDouble() > 0.0);
+		int minFilter = sampler.getMinFilter() == FilterMode.LINEAR
+			? (hasMipmaps ? GL11C.GL_LINEAR_MIPMAP_LINEAR : GL11C.GL_LINEAR)
+			: (hasMipmaps ? GL11C.GL_NEAREST_MIPMAP_LINEAR : GL11C.GL_NEAREST);
+		int magFilter = sampler.getMagFilter() == FilterMode.LINEAR ? GL11C.GL_LINEAR : GL11C.GL_NEAREST;
+		int wrapS = sampler.getAddressModeU() == AddressMode.CLAMP_TO_EDGE ? GL13C.GL_CLAMP_TO_EDGE : GL11C.GL_REPEAT;
+		int wrapT = sampler.getAddressModeV() == AddressMode.CLAMP_TO_EDGE ? GL13C.GL_CLAMP_TO_EDGE : GL11C.GL_REPEAT;
+
+		// Celian: Nostalgia's voxel clouds turned into ribbed contour soup and I am blaming RenderPearl.
+		// Ranni: ReloadableTexture puts NEAREST/REPEAT on GlSampler and leaves the GL texture at LINEAR defaults. Mirroring it once per reload fixes it cleanly.
+		ShaderRenderSystem.texParameteri(textureId, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MIN_FILTER, minFilter);
+		ShaderRenderSystem.texParameteri(textureId, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_MAG_FILTER, magFilter);
+		ShaderRenderSystem.texParameteri(textureId, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_S, wrapS);
+		ShaderRenderSystem.texParameteri(textureId, GL11C.GL_TEXTURE_2D, GL11C.GL_TEXTURE_WRAP_T, wrapT);
 	}
 
 	private static int getTextureGlId(AbstractTexture texture, TextureManager textureManager) {

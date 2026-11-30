@@ -36,6 +36,7 @@ import org.lwjgl.system.MemoryUtil;
 import java.nio.ByteBuffer;
 import java.nio.FloatBuffer;
 import java.nio.IntBuffer;
+import java.util.Arrays;
 
 /**
  * This class is responsible for abstracting calls to OpenGL and asserting that calls are run on the render thread.
@@ -52,6 +53,7 @@ public class ShaderRenderSystem {
 	private static int polygonMode = GL43C.GL_FILL;
 	private static int backupPolygonMode = GL43C.GL_FILL;
 	private static int[] samplers;
+	private static boolean[] desyncedTextureUnits;
 
 	public static void initRenderer() {
 		if (GL.getCapabilities().OpenGL45) {
@@ -72,6 +74,7 @@ public class ShaderRenderSystem {
 		supportsTesselation = GL.getCapabilities().GL_ARB_tessellation_shader || GL.getCapabilities().OpenGL40;
 
 		samplers = new int[SamplerLimits.get().getMaxTextureUnits()];
+		desyncedTextureUnits = new boolean[samplers.length];
 	}
 
 	public static void getIntegerv(int pname, int[] params) {
@@ -397,7 +400,31 @@ public class ShaderRenderSystem {
 	}
 
 	public static void bindTextureForSetup(int glType, int glId) {
-		GL30C.glBindTexture(glType, glId);
+		if (glType == GL11C.GL_TEXTURE_2D) {
+			GlStateManager._bindTexture(glId);
+		} else {
+			GL30C.glBindTexture(glType, glId);
+		}
+	}
+
+	public static void onExternalSamplerBound(int unit, int sampler) {
+		if (samplers != null && unit >= 0 && unit < samplers.length) {
+			samplers[unit] = sampler;
+		}
+	}
+
+	public static void markTextureUnitDesynced(int unit) {
+		if (desyncedTextureUnits != null && unit >= 0 && unit < desyncedTextureUnits.length) {
+			desyncedTextureUnits[unit] = true;
+		}
+	}
+
+	public static boolean consumeDesyncedTextureUnit(int unit) {
+		if (desyncedTextureUnits != null && unit >= 0 && unit < desyncedTextureUnits.length && desyncedTextureUnits[unit]) {
+			desyncedTextureUnits[unit] = false;
+			return true;
+		}
+		return false;
 	}
 
 	public static boolean supportsCompute() {
@@ -427,16 +454,19 @@ public class ShaderRenderSystem {
 	}
 
 	public static void unbindAllSamplers() {
-		boolean usedASampler = false;
+		if (samplers == null) {
+			return;
+		}
+		if (hasMultibind) {
+			GL45C.glBindSamplers(0, emptyArray);
+			Arrays.fill(samplers, 0);
+			return;
+		}
 		for (int i = 0; i < samplers.length; i++) {
 			if (samplers[i] != 0) {
-				usedASampler = true;
-				if (!hasMultibind) GL33C.glBindSampler(i, 0);
+				GL33C.glBindSampler(i, 0);
 				samplers[i] = 0;
 			}
-		}
-		if (usedASampler && hasMultibind) {
-			GL45C.glBindSamplers(0, emptyArray);
 		}
 	}
 
@@ -587,12 +617,10 @@ public class ShaderRenderSystem {
 
 		@Override
 		public void bindTextureToUnit(int target, int unit, int texture) {
-			if (samplers[unit] == texture) {
-				return;
-			}
-
+			// Celian: Why were half the world textures reading unit 0's skybox or skipping binds altogether?
+			// Ranni: Someone wrote sampler-object tracking into bindTextureToUnit, silently poisoning RenderPearl's GlStateManager cache. Don't touch this again.
 			ARBDirectStateAccess.glBindTextureUnit(unit, texture);
-			samplers[unit] = texture;
+			markTextureUnitDesynced(unit);
 		}
 
 		@Override

@@ -42,6 +42,7 @@ import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.RenderBuffers;
 import net.minecraft.client.renderer.SubmitNodeStorage;
+import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.chunk.SectionMesh;
@@ -116,6 +117,8 @@ public class ShadowRenderer {
 	private boolean packHasVoxelization;
 	private FrustumHolder terrainFrustumHolder;
 	private FrustumHolder entityFrustumHolder;
+	private final SubmitNodeStorage shadowSubmitStorage = new SubmitNodeStorage();
+	private final FeatureRenderDispatcher featureRenderDispatcher;
 	private String debugStringTerrain = "(unavailable)";
 	private int renderedShadowEntities = 0;
 	private int renderedShadowBlockEntities = 0;
@@ -168,6 +171,14 @@ public class ShadowRenderer {
 
 		int processors = Runtime.getRuntime().availableProcessors();
 		this.buffers = new RenderBuffers(processors);
+		Minecraft mc = Minecraft.getInstance();
+		this.featureRenderDispatcher = new FeatureRenderDispatcher(
+			this.buffers,
+			mc.getModelManager(),
+			mc.getAtlasManager(),
+			mc.font,
+			mc.gameRenderer.gameRenderState()
+		);
 
 		configureSamplingSettings(shadowDirectives);
 	}
@@ -580,7 +591,9 @@ public class ShadowRenderer {
 		Frustum entityShadowFrustum = entityFrustumHolder.getFrustum();
 		entityShadowFrustum.prepare(cameraX, cameraY, cameraZ);
 
-		SubmitNodeStorage storage = levelRenderer.getSubmitNodeStorage();
+		// Celian: Turning shaders OFF shouldn't detonate SubmitNodeStorage with Improved Transparency enabled.
+		// Ranni: Borrowing LevelRenderer's storage after prepareFrame() left orphan shadow entities behind. Isolate and drain our own buffer like adults.
+		SubmitNodeStorage storage = this.shadowSubmitStorage;
 		EntityRenderDispatcher dispatcher = Minecraft.getInstance().getEntityRenderDispatcher();
 
 		if (shouldRenderEntities) {
@@ -598,6 +611,8 @@ public class ShadowRenderer {
 		}
 
 		Profiler.get().popPush("draw entities");
+
+		drawShadowFeatures(storage);
 
 		copyPreTranslucentDepth(levelRenderer);
 
@@ -815,7 +830,32 @@ public class ShadowRenderer {
 		return (shouldRenderBlockEntities || shouldRenderLightBlockEntities) ? renderedShadowBlockEntities + "" : "disabled by pack"; // TODO: + "/" + MinecraftClient.getInstance().world.blockEntities.size();
 	}
 
+	private void drawShadowFeatures(SubmitNodeStorage storage) {
+		Minecraft mc = Minecraft.getInstance();
+		pipeline.setPhase(WorldRenderingPhase.ENTITIES);
+		RenderSystem.getModelViewStack().pushMatrix();
+		RenderSystem.getModelViewStack().identity();
+		try (var frame = this.featureRenderDispatcher.prepareFrame(storage)) {
+			if (!frame.isEmpty()) {
+				try (RenderPass renderPass = RenderSystem.getDevice().createCommandEncoder().createRenderPass(
+					() -> "ShadowEntities",
+					mc.gameRenderer.mainRenderTarget().getColorTextureView(),
+					Optional.empty(),
+					mc.gameRenderer.mainRenderTarget().getDepthTextureView(),
+					OptionalDouble.empty())) {
+					RenderSystem.bindDefaultUniforms(renderPass);
+					FeatureRenderDispatcher.renderAllFeatures(renderPass, frame);
+				}
+			}
+		} finally {
+			RenderSystem.getModelViewStack().popMatrix();
+			this.buffers.endFrame();
+			pipeline.setPhase(WorldRenderingPhase.NONE);
+		}
+	}
+
 	public void destroy() {
+		this.featureRenderDispatcher.close();
 	}
 
 	private record MipmapPass(int texture, int targetFilteringMode) {

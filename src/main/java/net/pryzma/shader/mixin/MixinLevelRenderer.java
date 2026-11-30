@@ -9,8 +9,11 @@ import com.mojang.blaze3d.resource.GraphicsResourceAllocator;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.commands.RenderPass;
+import com.mojang.renderpearl.api.textures.AddressMode;
+import com.mojang.renderpearl.api.textures.FilterMode;
 import com.mojang.renderpearl.api.textures.GpuSampler;
 import com.mojang.renderpearl.api.textures.GpuTextureView;
+import com.mojang.renderpearl.backend.opengl.GlSampler;
 import net.minecraft.client.Camera;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
@@ -21,6 +24,8 @@ import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.state.level.LevelRenderState;
+import net.pryzma.PryzmaConfig;
+import net.pryzma.render.PrTextureFilter;
 import net.pryzma.shader.PryzmaShaders;
 import net.pryzma.shader.gl.ShaderRenderSystem;
 import net.pryzma.shader.pathways.HandRenderer;
@@ -33,6 +38,8 @@ import net.pryzma.shader.vertices.ImmediateState;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix4f;
 import org.joml.Vector4f;
+import org.lwjgl.opengl.GL11C;
+import org.lwjgl.opengl.GL33C;
 import org.lwjgl.opengl.GL43C;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
@@ -41,6 +48,8 @@ import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+
+import java.util.OptionalDouble;
 
 @Mixin(LevelRenderer.class)
 public class MixinLevelRenderer {
@@ -55,6 +64,15 @@ public class MixinLevelRenderer {
 
 	@Unique
 	private WorldRenderingPipeline pipeline;
+
+	@Unique
+	private GpuSampler pryzma$terrainSampler;
+
+	@Unique
+	private GpuSampler pryzma$lastVanillaChunkSampler;
+
+	@Unique
+	private int pryzma$lastMinFilter = -1;
 
 	@Unique
 	private NonCullingFrustum overrideFrustum;
@@ -119,6 +137,7 @@ public class MixinLevelRenderer {
 	private void pryzma$beginTerrainSolidLayer(ChunkSectionsToRender instance, ChunkSectionLayerGroup group, RenderPass renderPass, GpuSampler sampler, GpuTextureView atlas, boolean renderWireframeTerrain, Operation<Void> original) {
 		if (pipeline != null) {
 			pipeline.setPhase(group == ChunkSectionLayerGroup.TRANSLUCENT ? WorldRenderingPhase.TERRAIN_TRANSLUCENT : WorldRenderingPhase.TERRAIN_SOLID);
+			sampler = pryzma$getTerrainSampler(sampler);
 		}
 		original.call(instance, group, renderPass, sampler, atlas, renderWireframeTerrain);
 		if (pipeline != null) {
@@ -130,10 +149,48 @@ public class MixinLevelRenderer {
 	private void pryzma$beginTerrainTranslucentLayer(ChunkSectionsToRender instance, ChunkSectionLayerGroup group, RenderPass renderPass, GpuSampler sampler, GpuTextureView atlas, boolean renderWireframeTerrain, Operation<Void> original) {
 		if (pipeline != null) {
 			pipeline.setPhase(group == ChunkSectionLayerGroup.TRANSLUCENT ? WorldRenderingPhase.TERRAIN_TRANSLUCENT : WorldRenderingPhase.TERRAIN_SOLID);
+			sampler = pryzma$getTerrainSampler(sampler);
 		}
 		original.call(instance, group, renderPass, sampler, atlas, renderWireframeTerrain);
 		if (pipeline != null) {
 			pipeline.setPhase(WorldRenderingPhase.NONE);
+		}
+	}
+
+	// Celian: Why does grass look smeared through Vaseline only when shaders are on?
+	// Ranni: Vanilla's chunkLayerSampler forces FilterMode.LINEAR. Swapping in a crisp NEAREST-mag sampler before RenderPearl touches GL.
+	@Unique
+	private GpuSampler pryzma$getTerrainSampler(GpuSampler vanillaSampler) {
+		int wantedMinFilter = PrTextureFilter.minFilter();
+		if (pryzma$terrainSampler == null || pryzma$lastVanillaChunkSampler != vanillaSampler || pryzma$lastMinFilter != wantedMinFilter) {
+			if (pryzma$terrainSampler != null) {
+				pryzma$terrainSampler.close();
+			}
+			int maxAniso = vanillaSampler instanceof GlSampler glSampler ? glSampler.getMaxAnisotropy() : 1;
+			FilterMode minMode = PryzmaConfig.prMipmapType >= 2 ? FilterMode.LINEAR : FilterMode.NEAREST;
+			pryzma$terrainSampler = RenderSystem.getDevice().createSampler(
+				AddressMode.CLAMP_TO_EDGE,
+				AddressMode.CLAMP_TO_EDGE,
+				minMode,
+				FilterMode.NEAREST,
+				maxAniso,
+				OptionalDouble.empty()
+			);
+			if (pryzma$terrainSampler instanceof GlSampler glSampler) {
+				GL33C.glSamplerParameteri(glSampler.getId(), GL11C.GL_TEXTURE_MIN_FILTER, wantedMinFilter);
+			}
+			pryzma$lastVanillaChunkSampler = vanillaSampler;
+			pryzma$lastMinFilter = wantedMinFilter;
+		}
+		return pryzma$terrainSampler;
+	}
+
+	@Inject(method = "close", at = @At("HEAD"))
+	private void pryzma$closeTerrainSampler(CallbackInfo ci) {
+		if (pryzma$terrainSampler != null) {
+			pryzma$terrainSampler.close();
+			pryzma$terrainSampler = null;
+			pryzma$lastVanillaChunkSampler = null;
 		}
 	}
 
