@@ -278,7 +278,7 @@ public class ShaderPackOptionList extends ShaderContainerObjectSelectionList<Sha
 			Font font = Minecraft.getInstance().font;
 
 			// Draw header text
-			guiGraphics.centeredText(font, text, x + (int) (entryWidth * 0.5), y + 5, 0xFFFFFF);
+			guiGraphics.centeredText(font, text, x + (int) (entryWidth * 0.5), y + 5, 0xFFFFFFFF);
 
 			GuiUtil.bindWidgetsTexture();
 

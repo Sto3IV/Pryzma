@@ -183,15 +183,15 @@ public class ShaderPackScreen extends Screen implements HudHideable {
 		}
 
 		if (!this.guiHidden) {
-			guiGraphics.centeredText(this.font, this.title, (int) (this.width * 0.5), 8, 0xFFFFFF);
+			guiGraphics.centeredText(this.font, this.title, (int) (this.width * 0.5), 8, 0xFFFFFFFF);
 
 			if (notificationDialog != null && notificationDialogTimer > 0) {
-				guiGraphics.centeredText(this.font, notificationDialog, (int) (this.width * 0.5), 21, 0xFFFFFF);
+				guiGraphics.centeredText(this.font, notificationDialog, (int) (this.width * 0.5), 21, 0xFFFFFFFF);
 			} else {
 				if (optionMenuOpen) {
-					guiGraphics.centeredText(this.font, CONFIGURE_TITLE, (int) (this.width * 0.5), 21, 0xFFFFFF);
+					guiGraphics.centeredText(this.font, CONFIGURE_TITLE, (int) (this.width * 0.5), 21, 0xFFFFFFFF);
 				} else {
-					guiGraphics.centeredText(this.font, SELECT_TITLE, (int) (this.width * 0.5), 21, 0xFFFFFF);
+					guiGraphics.centeredText(this.font, SELECT_TITLE, (int) (this.width * 0.5), 21, 0xFFFFFFFF);
 				}
 			}
 
@@ -201,14 +201,14 @@ public class ShaderPackScreen extends Screen implements HudHideable {
 				int maxAvailableWidth = this.width - 16;
 				int y = this.height - 62;
 				if (textWidth <= maxAvailableWidth) {
-					guiGraphics.centeredText(this.font, gpuInfo, this.width / 2, y, 0xA0A0A0);
+					guiGraphics.centeredText(this.font, gpuInfo, this.width / 2, y, 0xFFA0A0A0);
 				} else {
 					float scale = (float) maxAvailableWidth / (float) textWidth;
 					var pose = guiGraphics.pose();
 					pose.pushMatrix();
 					pose.translate(this.width / 2.0f, y);
 					pose.scale(scale, scale);
-					guiGraphics.centeredText(this.font, gpuInfo, 0, 0, 0xA0A0A0);
+					guiGraphics.centeredText(this.font, gpuInfo, 0, 0, 0xFFA0A0A0);
 					pose.popMatrix();
 				}
 			}
@@ -222,9 +222,9 @@ public class ShaderPackScreen extends Screen implements HudHideable {
 				// Draw panel
 				GuiUtil.drawPanel(guiGraphics, x, y, COMMENT_PANEL_WIDTH, panelHeight);
 				// Draw text
-				guiGraphics.text(font, this.hoveredElementCommentTitle.orElse(Component.empty()), x + 4, y + 4, 0xFFFFFF);
+				guiGraphics.text(font, this.hoveredElementCommentTitle.orElse(Component.empty()), x + 4, y + 4, 0xFFFFFFFF);
 				for (int i = 0; i < this.hoveredElementCommentBody.size(); i++) {
-					guiGraphics.text(font, this.hoveredElementCommentBody.get(i), x + 4, (y + 16) + (i * 10), 0xFFFFFF);
+					guiGraphics.text(font, this.hoveredElementCommentBody.get(i), x + 4, (y + 16) + (i * 10), 0xFFFFFFFF);
 				}
 			}
 		}
@@ -236,10 +236,10 @@ public class ShaderPackScreen extends Screen implements HudHideable {
 		TOP_LAYER_RENDER_QUEUE.clear();
 
 		if (this.developmentComponent != null) {
-			guiGraphics.text(font, developmentComponent, 2, this.height - 10, 0xFFFFFF);
-			guiGraphics.text(font, modInfoComponent, 2, this.height - 20, 0xFFFFFF);
+			guiGraphics.text(font, developmentComponent, 2, this.height - 10, 0xFFFFFFFF);
+			guiGraphics.text(font, modInfoComponent, 2, this.height - 20, 0xFFFFFFFF);
 		} else {
-			guiGraphics.text(font, modInfoComponent, 2, this.height - 10, 0xFFFFFF);
+			guiGraphics.text(font, modInfoComponent, 2, this.height - 10, 0xFFFFFFFF);
 		}
 	}
 
@@ -317,7 +317,7 @@ public class ShaderPackScreen extends Screen implements HudHideable {
 			int x = this.width - buttonWidth - 10;
 			int y = (this.guiHidden || this.width - buttonWidth - 10 >= rightOfDone)
 				? this.height - 27
-				: this.height - 51;
+				: 6;
 
 			this.showHideButton = Button.builder(showOrHide, button -> {
 				this.guiHidden = !this.guiHidden;

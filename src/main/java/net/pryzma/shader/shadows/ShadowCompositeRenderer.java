@@ -185,7 +185,7 @@ public class ShadowCompositeRenderer {
 	}
 
 	public void renderAll() {
-		GL11C.glDisable(GL11C.GL_BLEND);
+		ShaderRenderSystem.disableBlend();
 
 		FullScreenQuadRenderer.INSTANCE.begin();
 

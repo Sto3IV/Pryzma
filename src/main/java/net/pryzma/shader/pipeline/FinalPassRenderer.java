@@ -183,7 +183,7 @@ public class FinalPassRenderer {
 	}
 
 	public void renderFinalPass() {
-		GL11C.glDisable(GL11C.GL_BLEND);
+		ShaderRenderSystem.disableBlend();
 		GlStateManager._depthMask(false);
 
 		final com.mojang.blaze3d.pipeline.RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();

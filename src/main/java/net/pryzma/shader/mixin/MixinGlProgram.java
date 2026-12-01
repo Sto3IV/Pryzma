@@ -6,6 +6,7 @@ import com.mojang.renderpearl.backend.opengl.Uniform;
 import net.pryzma.shader.mixinterface.GlProgramBindings;
 import net.pryzma.shader.pipeline.programs.PrBindings;
 import net.pryzma.shader.pipeline.programs.PrProgram;
+import org.lwjgl.opengl.GL31C;
 import org.spongepowered.asm.mixin.Final;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
@@ -24,6 +25,9 @@ public class MixinGlProgram implements GlProgramBindings {
 	@Shadow
 	@Final
 	private List<Uniform> uniforms;
+	@Shadow
+	@Final
+	private int programId;
 	@Shadow
 	private Uniform.Ubo pushConstant;
 
@@ -88,7 +92,10 @@ public class MixinGlProgram implements GlProgramBindings {
 		return switch (description.type()) {
 			case UNIFORM_BUFFER -> {
 				int binding = pryzma$uniformBufferBinding(description.name());
-				yield binding < 0 ? null : new Uniform.Ubo(binding);
+				if (binding < 0 || !pryzma$hasUniformBlock(description.name())) {
+					yield null;
+				}
+				yield new Uniform.Ubo(binding);
 			}
 			case COMBINED_IMAGE_SAMPLER -> {
 				int binding = pryzma$samplerBinding(description.name());
@@ -99,6 +106,34 @@ public class MixinGlProgram implements GlProgramBindings {
 				yield binding < 0 ? null : this.pryzma$textureBuffers.computeIfAbsent(description.name(), name -> new Uniform.Utb(binding, Objects.requireNonNull(description.gpuFormat())));
 			}
 		};
+	}
+
+	@Unique
+	private boolean pryzma$hasUniformBlock(String name) {
+		// Multiple layouts (e.g. DynamicTransforms and TerrainUniform) share OpenGL UBO binding 0,
+		// so only bind blocks actually declared by this linked GL program.
+		return switch (name) {
+			case "DynamicTransforms" -> pryzma$hasAnyBlock("iris_DynamicTransforms", "DynamicTransforms");
+			case "TerrainUniform" -> pryzma$hasAnyBlock("iris_TerrainUniform", "TerrainUniform");
+			case "ChunkSection" -> pryzma$hasAnyBlock("iris_ChunkSection", "ChunkSection");
+			case "CloudInfo" -> pryzma$hasAnyBlock("iris_CloudInfo", "CloudInfo");
+			case "Projection" -> pryzma$hasAnyBlock("iris_Projection", "Projection");
+			case "Globals" -> pryzma$hasAnyBlock("iris_Globals", "Globals");
+			case "Fog" -> pryzma$hasAnyBlock("iris_Fog", "Fog");
+			case "Lighting" -> pryzma$hasAnyBlock("iris_Lighting", "Lighting");
+			case "u_Globals" -> pryzma$hasAnyBlock("u_Globals");
+			default -> true;
+		};
+	}
+
+	@Unique
+	private boolean pryzma$hasAnyBlock(String... names) {
+		for (String blockName : names) {
+			if (GL31C.glGetUniformBlockIndex(this.programId, blockName) != GL31C.GL_INVALID_INDEX) {
+				return true;
+			}
+		}
+		return false;
 	}
 
 	@Unique

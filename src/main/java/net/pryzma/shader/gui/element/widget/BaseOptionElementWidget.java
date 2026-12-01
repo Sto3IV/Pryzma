@@ -101,9 +101,9 @@ public abstract class BaseOptionElementWidget<T extends OptionMenuElement> exten
 		Font font = Minecraft.getInstance().font;
 
 		// Draw the label
-		guiGraphics.text(font, this.trimmedLabel, bounds.position().x() + 6, bounds.position().y() + 7, 0xFFFFFF);
+		guiGraphics.text(font, this.trimmedLabel, bounds.position().x() + 6, bounds.position().y() + 7, 0xFFFFFFFF);
 		// Draw the value label
-		guiGraphics.text(font, this.valueLabel, (bounds.getBoundInDirection(ScreenDirection.RIGHT) - 2) - (int) (this.valueSectionWidth * 0.5) - (int) (font.width(this.valueLabel) * 0.5), bounds.position().y() + 7, 0xFFFFFF);
+		guiGraphics.text(font, this.valueLabel, (bounds.getBoundInDirection(ScreenDirection.RIGHT) - 2) - (int) (this.valueSectionWidth * 0.5) - (int) (font.width(this.valueLabel) * 0.5), bounds.position().y() + 7, 0xFFFFFFFF);
 	}
 
 	protected final void renderOptionWithValue(GuiGraphicsExtractor guiGraphics, boolean hovered) {

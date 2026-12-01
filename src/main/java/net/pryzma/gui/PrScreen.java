@@ -5,6 +5,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.OptionInstance;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractWidget;
@@ -121,7 +122,7 @@ abstract class PrScreen extends Screen {
 
     @Override
     public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == 1) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_RIGHT) {
             AbstractWidget widget = PrTooltips.widgetAt(widgets(), event.x(), event.y());
             if (widget != null && widget.active && onRightClick(widget)) {
                 widget.playDownSound(minecraft.getSoundManager());
@@ -154,7 +155,7 @@ abstract class PrScreen extends Screen {
     @Override
     public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         super.extractRenderState(g, mouseX, mouseY, partialTick);
-        g.centeredText(font, title, width / 2, 15, 0xFFFFFF);
+        g.centeredText(font, title, width / 2, 15, 0xFFFFFFFF);
         tooltips.render(g, mouseX, mouseY, widgets(),
                 w -> w instanceof PrOptionControl c ? c.tooltipKey() : vanillaKeys.get(w));
     }

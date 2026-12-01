@@ -23,7 +23,7 @@ import net.pryzma.shader.gui.screen.ShaderPackScreen;
  * two-column grid with Quick Info in the twelfth cell, the six page buttons below it and Done.
  */
 public final class PrVideoSettingsScreen extends PrScreen {
-    private static final int VERSION_COLOR = 0xA0A0A0;
+    private static final int VERSION_COLOR = 0xFFA0A0A0;
 
     private int mipmapsApplied;
     private AbstractWidget guiScale;

@@ -29,7 +29,7 @@ public class FeatureMissingErrorScreen extends Screen {
 	@Override
 	public void extractRenderState(GuiGraphicsExtractor guiGraphics, int mouseX, int mouseY, float delta) {
 		this.extractBackground(guiGraphics, mouseX, mouseY, delta);
-		guiGraphics.centeredText(this.font, this.title, this.width / 2, 90, 0xFFFFFF);
+		guiGraphics.centeredText(this.font, this.title, this.width / 2, 90, 0xFFFFFFFF);
 		if (message != null) {
 			message.visitLines(TextAlignment.CENTER, this.width / 2, 110, 9, guiGraphics.textRenderer());
 		}

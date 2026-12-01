@@ -149,6 +149,19 @@ public class ShaderPackSelectionList extends ShaderObjectSelectionList<ShaderPac
 		return super.getRowTop(index) + 2;
 	}
 
+	@Override
+	protected void extractSelection(GuiGraphicsExtractor guiGraphics, BaseEntry entry, int borderColor) {
+		int x0 = entry.getX();
+		int y0 = entry.getY();
+		int x1 = x0 + entry.getWidth();
+		int y1 = y0 + entry.getHeight();
+		guiGraphics.fill(x0, y0, x1, y0 + 1, borderColor);
+		guiGraphics.fill(x0, y1 - 1, x1, y1, borderColor);
+		guiGraphics.fill(x0, y0 + 1, x0 + 1, y1 - 1, borderColor);
+		guiGraphics.fill(x1 - 1, y0 + 1, x1, y1 - 1, borderColor);
+		guiGraphics.fill(x0 + 1, y0 + 1, x1 - 1, y1 - 1, 0x78000000);
+	}
+
 	/**
 	 * Only shader packs are selectable. {@link AbstractSelectionList#setFocused} selects every row that gains
 	 * focus, which put the black {@code renderSelection} box under the button rows and made
@@ -287,13 +300,13 @@ public class ShaderPackSelectionList extends ShaderObjectSelectionList<ShaderPac
 			int y = getY();
 			int entryWidth = getWidth();
 			int entryHeight = getHeight();
-			guiGraphics.centeredText(Minecraft.getInstance().font, label, (x + entryWidth / 2) - 2, y + (entryHeight - 11) / 2, 0xC2C2C2);
+			guiGraphics.centeredText(Minecraft.getInstance().font, label, x + entryWidth / 2, y + (entryHeight - 8) / 2, 0xFFC2C2C2);
 		}
 	}
 
 	/**
-	 * A row that is a vanilla {@link Button}: the same {@code widget/button*} sprites, 20 px height, label colours,
-	 * click sound and Enter/Space handling as every other button on the screen.
+	 * A row backed by a vanilla {@link Button} for hit-testing, click sound and Enter/Space handling,
+	 * rendered in original Iris's translucent monochrome style so the shader preview remains visible behind the list.
 	 */
 	public abstract static class ButtonEntry extends BaseEntry {
 		protected final Button button;
@@ -310,10 +323,12 @@ public class ShaderPackSelectionList extends ShaderObjectSelectionList<ShaderPac
 			int y = getY();
 			int entryWidth = getWidth();
 			int entryHeight = getHeight();
-			// The full row slot (itemHeight = 20 = Button.DEFAULT_HEIGHT): the rectangle renderSelection and the pack hover use.
-			this.button.setRectangle(entryWidth, entryHeight + 4, x - 2, y - 2);
+			this.button.setRectangle(entryWidth, entryHeight, x, y);
 			this.button.setFocused(this.isFocused());
-			this.button.extractRenderState(guiGraphics, mouseX, mouseY, tickDelta);
+			boolean highlighted = this.button.active && (hovered || this.isFocused());
+			GuiUtil.drawTranslucentButton(guiGraphics, x, y, entryWidth, entryHeight, highlighted, !this.button.active);
+			int textColor = this.button.active ? (highlighted ? 0xFFFFFFFF : 0xFFE0E0E0) : 0xFFA0A0A0;
+			guiGraphics.centeredText(Minecraft.getInstance().font, this.button.getMessage(), x + entryWidth / 2, y + (entryHeight - 8) / 2, textColor);
 		}
 
 		@Override
@@ -431,12 +446,11 @@ public class ShaderPackSelectionList extends ShaderObjectSelectionList<ShaderPac
 			int entryHeight = getHeight();
 			this.bounds = new ScreenRectangle(x, y, entryWidth, entryHeight);
 			Font font = Minecraft.getInstance().font;
-			int color = 0xFFFFFF;
+			int color = 0xFFFFFFFF;
 			String name = packName;
 
 			if (hovered) {
-				GuiUtil.bindWidgetsTexture();
-				GuiUtil.drawButton(guiGraphics, x - 2, y - 2, entryWidth, entryHeight + 4, hovered, false);
+				GuiUtil.drawTranslucentButton(guiGraphics, x, y, entryWidth, entryHeight, true, false);
 			}
 
 			boolean shadersEnabled = list.getTopButtonRow().shadersEnabled;
@@ -452,19 +466,19 @@ public class ShaderPackSelectionList extends ShaderObjectSelectionList<ShaderPac
 			}
 
 			if (shadersEnabled && this.isApplied()) {
-				color = 0xFFF263;
+				color = 0xFFFFF263;
 			}
 
 			if (!shadersEnabled && !this.isMouseOver(mouseX, mouseY)) {
-				color = 0xA2A2A2;
+				color = 0xFFA2A2A2;
 			}
 
-			guiGraphics.centeredText(font, text, (x + entryWidth / 2) - 2, y + (entryHeight - 11) / 2, color);
+			guiGraphics.centeredText(font, text, x + entryWidth / 2, y + (entryHeight - 8) / 2, color);
 		}
 
 		@Override
 		public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-			if (event.button() != 0) {
+			if (event.button() != InputConstants.MOUSE_BUTTON_LEFT) {
 				return false;
 			}
 			boolean res = doThing();

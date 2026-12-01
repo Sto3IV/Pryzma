@@ -68,6 +68,25 @@ public final class GuiUtil {
 	}
 
 	/**
+	 * Draws a flat, translucent monochrome button using the original Iris sprite strips in {@link #WIDGETS_TEX}.
+	 */
+	public static void drawTranslucentButton(GuiGraphicsExtractor guiGraphics, int x, int y, int width, int height, boolean hovered, boolean disabled) {
+		int clampedHeight = Math.min(height, 20);
+		int halfWidth = width / 2;
+		int halfHeight = clampedHeight / 2;
+		int rightWidth = width - halfWidth;
+		int bottomHeight = clampedHeight - halfHeight;
+		int vOffset = disabled ? 46 : hovered ? 86 : 66;
+		int rightU = 200 - rightWidth;
+		int bottomV = vOffset + (20 - bottomHeight);
+
+		guiGraphics.blit(RenderPipelines.GUI_TEXTURED, WIDGETS_TEX, x, y, 0.0F, (float) vOffset, halfWidth, halfHeight, 256, 256);
+		guiGraphics.blit(RenderPipelines.GUI_TEXTURED, WIDGETS_TEX, x + halfWidth, y, (float) rightU, (float) vOffset, rightWidth, halfHeight, 256, 256);
+		guiGraphics.blit(RenderPipelines.GUI_TEXTURED, WIDGETS_TEX, x, y + halfHeight, 0.0F, (float) bottomV, halfWidth, bottomHeight, 256, 256);
+		guiGraphics.blit(RenderPipelines.GUI_TEXTURED, WIDGETS_TEX, x + halfWidth, y + halfHeight, (float) rightU, (float) bottomV, rightWidth, bottomHeight, 256, 256);
+	}
+
+	/**
 	 * Draws a translucent black panel
 	 * with a light border.
 	 *
@@ -101,7 +120,7 @@ public final class GuiUtil {
 	 */
 	public static void drawTextPanel(Font font, GuiGraphicsExtractor guiGraphics, Component text, int x, int y) {
 		drawPanel(guiGraphics, x, y, font.width(text) + 8, 16);
-		guiGraphics.text(font, text, x + 4, y + 4, 0xFFFFFF);
+		guiGraphics.text(font, text, x + 4, y + 4, 0xFFFFFFFF);
 	}
 
 	/**

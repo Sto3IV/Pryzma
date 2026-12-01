@@ -1,6 +1,7 @@
 package net.pryzma.shader.pathways;
 
 import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import net.pryzma.shader.gl.ShaderRenderSystem;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL15C;
@@ -65,8 +66,8 @@ public class FullScreenQuadRenderer {
 
 	public void begin() {
 		ensureInitialized();
-		GL11C.glDisable(GL11C.GL_DEPTH_TEST);
-		GL30C.glBindVertexArray(vao);
+		GlStateManager._disableDepthTest();
+		GlStateManager._glBindVertexArray(vao);
 	}
 
 	public void renderQuad() {
@@ -76,7 +77,7 @@ public class FullScreenQuadRenderer {
 	}
 
 	public void end() {
-		GL30C.glBindVertexArray(0);
-		GL11C.glEnable(GL11C.GL_DEPTH_TEST);
+		GlStateManager._glBindVertexArray(0);
+		GlStateManager._enableDepthTest();
 	}
 }

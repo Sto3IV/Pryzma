@@ -274,29 +274,29 @@ public final class IrisLodPath implements ShaderPath {
       GlFramebuffer target = fluid ? this.fluidTarget : this.solidTarget;
       target.addDepthAttachmentBypass(this.depth.getTextureId());
       target.bind();
-      GL11C.glViewport(0, 0, this.width, this.height);
-      GL11C.glEnable(2929);
-      GL11C.glDepthFunc(reverse ? 518 : 515);
-      GL11C.glDepthMask(true);
+      GlStateManager._viewport(0, 0, this.width, this.height);
+      GlStateManager._enableDepthTest();
+      GlStateManager._depthFunc(reverse ? 518 : 515);
+      GlStateManager._depthMask(true);
 
       for (int i = 0; i < 8; i++) {
-         GL30C.glColorMaski(i, true, true, true, true);
+         GlStateManager._colorMask(i, 15);
          if (fluid) {
-            GL30C.glEnablei(3042, i);
+            GlStateManager._enableBlend(i);
          } else {
-            GL30C.glDisablei(3042, i);
+            GlStateManager._disableBlend(i);
          }
       }
 
       if (fluid) {
-         GL14C.glBlendFuncSeparate(770, 771, 1, 771);
+         GlStateManager._blendFuncSeparate(770, 771, 1, 771);
       }
 
       if (!fluid) {
          GL30C.glClearBufferfv(6145, 0, DEPTH_CLEAR_ZERO);
-         GL11C.glEnable(2884);
+         GlStateManager._enableCull();
       } else {
-         GL11C.glDisable(2884);
+         GlStateManager._disableCull();
       }
 
       IrisLodProgram program = fluid ? this.fluidProgram : this.solidProgram;
@@ -309,8 +309,8 @@ public final class IrisLodPath implements ShaderPath {
       if (quads > 0) {
          IrisLodProgram program = fluid ? this.fluidProgram : this.solidProgram;
          program.modelOffset(x, y, z);
-         GL30C.glBindVertexArray(vao);
-         GL15C.glBindBuffer(34963, this.indexBuffer);
+         GlStateManager._glBindVertexArray(vao);
+         GlStateManager._glBindBuffer(34963, this.indexBuffer);
          GL32C.glDrawElementsBaseVertex(4, quads * 6, 5125, 0L, firstQuad * 4);
       }
    }
@@ -319,7 +319,7 @@ public final class IrisLodPath implements ShaderPath {
    public void end(boolean fluid) {
       IrisLodProgram program = fluid ? this.fluidProgram : this.solidProgram;
       program.unbind();
-      GL30C.glBindVertexArray(0);
+      GlStateManager._glBindVertexArray(0);
       if (!fluid && this.depth != null && this.depthNoTranslucent != null) {
          GL43C.glCopyImageSubData(
             this.depth.getTextureId(), 3553, 0, 0, 0, 0, this.depthNoTranslucent.getTextureId(), 3553, 0, 0, 0, 0, this.width, this.height, 1
@@ -340,9 +340,9 @@ public final class IrisLodPath implements ShaderPath {
          boolean mask = GL11C.glGetBoolean(2930);
          this.solidTarget.addDepthAttachmentBypass(this.depth.getTextureId());
          this.solidTarget.bind();
-         GL11C.glDepthMask(true);
+         GlStateManager._depthMask(true);
          GL30C.glClearBufferfv(6145, 0, DEPTH_CLEAR_ZERO);
-         GL11C.glDepthMask(mask);
+         GlStateManager._depthMask(mask);
          if (this.depthNoTranslucent != null) {
             GL43C.glCopyImageSubData(
                this.depth.getTextureId(), 3553, 0, 0, 0, 0, this.depthNoTranslucent.getTextureId(), 3553, 0, 0, 0, 0, this.width, this.height, 1
@@ -398,34 +398,38 @@ public final class IrisLodPath implements ShaderPath {
    }
 
    private void restoreState() {
-      GL20C.glUseProgram(this.savedProgram);
-      GL30C.glBindVertexArray(this.savedVao);
-      GL15C.glBindBuffer(34962, this.savedArrayBuffer);
-      GL11C.glViewport(this.savedViewport[0], this.savedViewport[1], this.savedViewport[2], this.savedViewport[3]);
+      GlStateManager._glUseProgram(this.savedProgram);
+      GlStateManager._glBindVertexArray(this.savedVao);
+      GlStateManager._glBindBuffer(34962, this.savedArrayBuffer);
+      GlStateManager._viewport(this.savedViewport[0], this.savedViewport[1], this.savedViewport[2], this.savedViewport[3]);
       if (this.savedDepthTest) {
-         GL11C.glEnable(2929);
+         GlStateManager._enableDepthTest();
       } else {
-         GL11C.glDisable(2929);
+         GlStateManager._disableDepthTest();
       }
 
-      GL11C.glDepthFunc(this.savedDepthFunc);
-      GL11C.glDepthMask(this.savedDepthMask);
+      GlStateManager._depthFunc(this.savedDepthFunc);
+      GlStateManager._depthMask(this.savedDepthMask);
       if (this.savedCull) {
-         GL11C.glEnable(2884);
+         GlStateManager._enableCull();
       } else {
-         GL11C.glDisable(2884);
+         GlStateManager._disableCull();
       }
 
-      GL14C.glBlendFuncSeparate(this.savedBlendFunc[0], this.savedBlendFunc[1], this.savedBlendFunc[2], this.savedBlendFunc[3]);
+      GlStateManager._blendFuncSeparate(this.savedBlendFunc[0], this.savedBlendFunc[1], this.savedBlendFunc[2], this.savedBlendFunc[3]);
 
       for (int i = 0; i < 8; i++) {
          if (this.savedBlend[i]) {
-            GL30C.glEnablei(3042, i);
+            GlStateManager._enableBlend(i);
          } else {
-            GL30C.glDisablei(3042, i);
+            GlStateManager._disableBlend(i);
          }
 
-         GL30C.glColorMaski(i, this.savedColorMask[i][0], this.savedColorMask[i][1], this.savedColorMask[i][2], this.savedColorMask[i][3]);
+         int mask = (this.savedColorMask[i][0] ? 1 : 0)
+            | (this.savedColorMask[i][1] ? 2 : 0)
+            | (this.savedColorMask[i][2] ? 4 : 0)
+            | (this.savedColorMask[i][3] ? 8 : 0);
+         GlStateManager._colorMask(i, mask);
       }
    }
 

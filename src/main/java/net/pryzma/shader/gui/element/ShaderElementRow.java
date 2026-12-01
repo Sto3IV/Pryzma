@@ -273,7 +273,7 @@ public class ShaderElementRow {
 			int textX = x + (int) ((width - this.font.width(this.text)) * 0.5);
 			int textY = y + (int) ((height - 8) * 0.5);
 
-			guiGraphics.text(this.font, this.text, textX, textY, 0xFFFFFF);
+			guiGraphics.text(this.font, this.text, textX, textY, 0xFFFFFFFF);
 		}
 	}
 }

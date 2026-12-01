@@ -1075,7 +1075,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 
 		deferredRenderer.renderAll();
 
-		GL11C.glEnable(GL11C.GL_BLEND);
+		ShaderRenderSystem.enableBlend();
 
 		// note: we are careful not to touch the lightmap texture unit or overlay color texture unit here,
 		// so we don't need to do anything to restore them if needed.

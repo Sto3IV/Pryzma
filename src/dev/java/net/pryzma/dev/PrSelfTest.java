@@ -12,6 +12,7 @@ import org.lwjgl.sdl.SDLMouse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
 
 import net.minecraft.client.CameraType;
@@ -250,8 +251,8 @@ public final class PrSelfTest {
                 case "options" -> new net.minecraft.client.gui.screens.options.OptionsScreen(mc.gui.screen(), mc.options);
                 default -> new VideoSettingsScreen(mc.gui.screen(), mc, mc.options);
             });
-            case "press" -> click(mc, arg, 0);
-            case "rpress" -> click(mc, arg, 1);
+            case "press" -> click(mc, arg, InputConstants.MOUSE_BUTTON_LEFT);
+            case "rpress" -> click(mc, arg, InputConstants.MOUSE_BUTTON_RIGHT);
             case "hover" -> {
                 Screen screen = mc.gui.screen();
                 if (screen != null) {
@@ -287,6 +288,9 @@ public final class PrSelfTest {
                 }
             }
             case "dump" -> dump(mc);
+            case "packlist" -> packList(mc);
+            case "clickpack" -> clickPack(mc, a[1], a.length > 2 && "double".equals(a[2]));
+            case "realclickpack" -> realClickPack(mc, a[1]);
             case "zoom" -> PrZoom.KEY.setDown("on".equals(a[1]));
             case "use" -> mc.options.keyUse.setDown("on".equals(a[1]));
             case "slot" -> mc.player.getInventory().setSelectedSlot(Integer.parseInt(a[1]));
@@ -610,6 +614,81 @@ public final class PrSelfTest {
         if (mc.gui.screen() != null) {
             mc.gui.screen().mouseReleased(event);
         }
+    }
+
+    private static net.pryzma.shader.gui.element.ShaderPackSelectionList findPackList(Minecraft mc) {
+        Screen screen = mc.gui.screen();
+        if (screen == null) {
+            throw new IllegalStateException("no screen open");
+        }
+        for (GuiEventListener child : screen.children()) {
+            if (child instanceof net.pryzma.shader.gui.element.ShaderPackSelectionList list) {
+                return list;
+            }
+        }
+        throw new IllegalStateException("no ShaderPackSelectionList on " + screen.getClass().getSimpleName());
+    }
+
+    private static void packList(Minecraft mc) {
+        net.pryzma.shader.gui.element.ShaderPackSelectionList list = findPackList(mc);
+        var selected = list.getSelected();
+        var applied = list.getApplied();
+        LOG.info("PRYZMA-SELFTEST packlist list x={} y={} w={} h={} scroll={} focused={} selected={} applied={} config={}",
+                list.getX(), list.getY(), list.getWidth(), list.getHeight(), list.scrollAmount(),
+                list.getFocused() == null ? "null" : list.getFocused().getClass().getSimpleName(),
+                selected instanceof net.pryzma.shader.gui.element.ShaderPackSelectionList.ShaderPackEntry s ? s.getPackName() : String.valueOf(selected),
+                applied == null ? "null" : applied.getPackName(),
+                net.pryzma.shader.PryzmaShaders.getShaderConfig().getShaderPackName().orElse("null"));
+        for (var entry : list.children()) {
+            var r = entry.getRectangle();
+            String name = entry instanceof net.pryzma.shader.gui.element.ShaderPackSelectionList.ShaderPackEntry s ? s.getPackName() : "";
+            LOG.info("PRYZMA-SELFTEST packlist entry {} '{}' layout=({}, {}, {}x{}) rect=({}, {}, {}x{})",
+                    entry.getClass().getSimpleName(), name, entry.getX(), entry.getY(), entry.getWidth(), entry.getHeight(),
+                    r.left(), r.top(), r.width(), r.height());
+        }
+    }
+
+    /** Clicks the centre of a pack row (by its layout position) through {@link Screen#mouseClicked}, as a real click would. */
+    private static void clickPack(Minecraft mc, String nameFragment, boolean doubleClick) {
+        net.pryzma.shader.gui.element.ShaderPackSelectionList list = findPackList(mc);
+        for (var entry : list.children()) {
+            if (entry instanceof net.pryzma.shader.gui.element.ShaderPackSelectionList.ShaderPackEntry s
+                    && s.getPackName().contains(nameFragment)) {
+                double x = entry.getX() + entry.getWidth() / 2.0;
+                double y = entry.getY() + entry.getHeight() / 2.0;
+                MouseButtonEvent event = new MouseButtonEvent(x, y, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+                Screen screen = mc.gui.screen();
+                boolean handled = screen.mouseClicked(event, doubleClick);
+                if (mc.gui.screen() != null) {
+                    mc.gui.screen().mouseReleased(event);
+                }
+                LOG.info("PRYZMA-SELFTEST clickpack '{}' at ({}, {}) double={} handled={}", s.getPackName(), x, y, doubleClick, handled);
+                return;
+            }
+        }
+        throw new IllegalArgumentException("no pack entry containing '" + nameFragment + "'");
+    }
+
+    /** Moves the cursor onto a pack row and presses/releases the left button through {@code MouseHandler}, like real hardware input. */
+    private static void realClickPack(Minecraft mc, String nameFragment) {
+        net.pryzma.shader.gui.element.ShaderPackSelectionList list = findPackList(mc);
+        for (var entry : list.children()) {
+            if (entry instanceof net.pryzma.shader.gui.element.ShaderPackSelectionList.ShaderPackEntry s
+                    && s.getPackName().contains(nameFragment)) {
+                double scale = mc.getWindow().getGuiScale();
+                double x = (entry.getX() + entry.getWidth() / 2.0) * scale;
+                double y = (entry.getY() + entry.getHeight() / 2.0) * scale;
+                long handle = mc.getWindow().handle();
+                SDLMouse.SDL_WarpMouseInWindow(handle, (float) x, (float) y);
+                mc.mouseHandler.onMove(handle, x, y, 0, 0);
+                mc.mouseHandler.onButton(handle, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0), 1);
+                mc.mouseHandler.onButton(handle, new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0), 0);
+                LOG.info("PRYZMA-SELFTEST realclickpack '{}' at window ({}, {}) scaled=({}, {})", s.getPackName(), x, y,
+                        mc.mouseHandler.getScaledXPos(mc.getWindow()), mc.mouseHandler.getScaledYPos(mc.getWindow()));
+                return;
+            }
+        }
+        throw new IllegalArgumentException("no pack entry containing '" + nameFragment + "'");
     }
 
     private static void dump(Minecraft mc) {

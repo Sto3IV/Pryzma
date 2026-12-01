@@ -242,7 +242,7 @@ public class CompositeRenderer {
 
 	public void renderAll() {
 		GLDebug.pushGroup(20 + compositePass.ordinal(), compositePass.name().toLowerCase(Locale.ROOT));
-		GL11C.glDisable(GL11C.GL_BLEND);
+		ShaderRenderSystem.disableBlend();
 
 		FullScreenQuadRenderer.INSTANCE.begin();
 		com.mojang.blaze3d.pipeline.RenderTarget main = Minecraft.getInstance().gameRenderer.mainRenderTarget();
@@ -296,7 +296,7 @@ public class CompositeRenderer {
 			if (renderPass.blendModeOverride != null) {
 				renderPass.blendModeOverride.apply();
 			} else {
-				GL11C.glDisable(GL11C.GL_BLEND);
+				ShaderRenderSystem.disableBlend();
 			}
 
 			// program is the identifier for composite :shrug:
