@@ -16,6 +16,7 @@ import net.pryzma.shader.gl.ShaderRenderSystem;
 import net.pryzma.shader.gui.option.ShaderVideoSettings;
 import net.pryzma.shader.mixin.LevelRendererAccessor;
 import net.pryzma.shader.mixin.ViewAreaAccessor;
+import net.pryzma.shader.mixin.shadows.RotatingSectionStorageAccessor;
 import net.pryzma.shader.platform.ShaderPlatformHelpers;
 import net.neoforged.neoforge.client.event.RenderLevelStageEvent;
 import net.pryzma.shader.pipeline.ShadedWorldRenderingPipeline;
@@ -27,6 +28,7 @@ import net.pryzma.shader.shaderpack.properties.ShadowCullState;
 import net.pryzma.shader.shadows.frustum.BoxCuller;
 import net.pryzma.shader.shadows.frustum.CullEverythingFrustum;
 import net.pryzma.shader.shadows.frustum.FrustumHolder;
+import net.pryzma.shader.shadows.frustum.ShadowFrustum;
 import net.pryzma.shader.shadows.frustum.advanced.AdvancedShadowCullingFrustum;
 import net.pryzma.shader.shadows.frustum.advanced.SafeZoneCullingFrustum;
 import net.pryzma.shader.shadows.frustum.fallback.BoxCullingFrustum;
@@ -62,9 +64,11 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.phys.AABB;
 import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+import org.joml.FrustumIntersection;
 import org.joml.Matrix4f;
 import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL30C;
+import net.minecraft.core.SectionPos;
 import org.joml.Vector3d;
 import org.joml.Vector3f;
 import org.joml.Vector4f;
@@ -405,13 +409,33 @@ public class ShadowRenderer {
 	/** View-space depth bucket of each kept section, along the shadow camera's axis. */
 	private int[] shadowSectionKeys = new int[0];
 	private int[] shadowBucketStarts = new int[0];
+	private RotatingSectionStorage<SectionRenderDispatcher.RenderSection> cachedShadowStorage;
+	private SectionRenderDispatcher.RenderSection[] cachedSectionsByIndex = new SectionRenderDispatcher.RenderSection[0];
+	private final List<BlockEntity> shadowBlockEntityPool = new ArrayList<>();
+	private final List<Entity> shadowEntityPool = new ArrayList<>(64);
+	private final CameraRenderState reusableCameraRenderState = new CameraRenderState();
+	private final Comparator<Entity> entityTypeComparator = Comparator.comparingInt(entity -> entity.getType().hashCode());
+
+	private SectionRenderDispatcher.RenderSection[] getOrInitCachedSections(RotatingSectionStorage<SectionRenderDispatcher.RenderSection> storage) {
+		int totalSections = storage.size();
+		if (cachedShadowStorage != storage || cachedSectionsByIndex.length != totalSections) {
+			cachedShadowStorage = storage;
+			cachedSectionsByIndex = new SectionRenderDispatcher.RenderSection[totalSections];
+			for (SectionRenderDispatcher.RenderSection section : storage) {
+				if (section != null && section.index >= 0 && section.index < totalSections) {
+					cachedSectionsByIndex[section.index] = section;
+					ShadowSectionIndex.update(section.index, section.getSectionMesh());
+				}
+			}
+		}
+		return cachedSectionsByIndex;
+	}
 
 	/**
 	 * Fills the level renderer's visible section list (the shadow pass's own list; see {@link CullingDataCache})
 	 * with every compiled section inside {@code frustum}, and {@link #visibleBlockEntities} with their block
-	 * entities. Candidates come from {@link ShadowSectionIndex}. Sections are ordered nearest the light first, a counting sort on 16-block view-space depth
-	 * buckets: the forward walk of the opaque layers then draws front to back (early depth rejection in the
-	 * shadow map) and the backward walk vanilla uses for translucent terrain draws back to front.
+	 * entities. Candidates are filtered first through hierarchical 4x4 chunk-block / full-column frustum tests and
+	 * {@link ShadowSectionIndex} so uncompiled/empty air sections are skipped in O(1) without chasing meshes or AABBs.
 	 */
 	private void collectShadowSections(LevelRendererAccessor levelRenderer, Frustum frustum, Matrix4f shadowModelView,
 									   double cameraX, double cameraY, double cameraZ) {
@@ -423,10 +447,14 @@ public class ShadowRenderer {
 		}
 		RotatingSectionStorage<SectionRenderDispatcher.RenderSection> storage = ((ViewAreaAccessor) viewArea).pryzma$getSections();
 		int totalSections = storage.size();
+		if (totalSections == 0) {
+			return;
+		}
 		if (shadowSections.length < totalSections) {
 			shadowSections = new SectionRenderDispatcher.RenderSection[totalSections];
 			shadowSectionKeys = new int[totalSections];
 		}
+
 		// Row 2 of the modelview gives view-space z; the shadow camera looks down -z, so larger is nearer the light.
 		float zx = shadowModelView.m02();
 		float zy = shadowModelView.m12();
@@ -435,38 +463,149 @@ public class ShadowRenderer {
 		int minKey = Integer.MAX_VALUE;
 		int maxKey = Integer.MIN_VALUE;
 
-		for (SectionRenderDispatcher.RenderSection section : storage) {
-			if (section == null) {
-				continue;
+		final byte[] flags = ShadowSectionIndex.flags();
+		final int flagsLen = flags.length;
+
+		if (frustum instanceof ShadowFrustum shadowFrustum) {
+			SectionRenderDispatcher.RenderSection[] byIndex = getOrInitCachedSections(storage);
+			RotatingSectionStorageAccessor grid = (RotatingSectionStorageAccessor) storage;
+			int sizeXZ = grid.pryzma$getSectionGridSizeXZ();
+			int sizeY = grid.pryzma$getSectionGridSizeY();
+			int minY = storage.minY();
+			int radius = storage.radius();
+			SectionPos center = storage.centerSectionPos();
+			int cx = center.x();
+			int cz = center.z();
+			int minSx = cx - radius;
+			int maxSx = cx + radius;
+			int minSz = cz - radius;
+			int maxSz = cz + radius;
+			float minWorldY = minY * 16.0F;
+			float maxWorldY = (minY + sizeY) * 16.0F;
+			float baseOffsetX = (float) (8.0 - cameraX);
+			float baseOffsetY = (float) (8.0 - cameraY);
+			float baseOffsetZ = (float) (8.0 - cameraZ);
+
+			// Celian: Why did collectShadowSections take 31% of the entire render thread on BSL Ultra rd16?
+			// Ranni: Because walking every 16x16x16 cell per-section with JOML when a whole 4x4 column block is already behind us is pure masochism.
+			for (int blockZ = minSz; blockZ <= maxSz; blockZ += 4) {
+				int endZ = Math.min(blockZ + 3, maxSz);
+				float bzMin = blockZ * 16.0F;
+				float bzMax = (endZ + 1) * 16.0F;
+
+				for (int blockX = minSx; blockX <= maxSx; blockX += 4) {
+					int endX = Math.min(blockX + 3, maxSx);
+					float bxMin = blockX * 16.0F;
+					float bxMax = (endX + 1) * 16.0F;
+
+					int blockState = shadowFrustum.testColumnVisibility(bxMin, minWorldY, bzMin, bxMax, maxWorldY, bzMax);
+					if (blockState == FrustumIntersection.OUTSIDE) {
+						continue;
+					}
+
+					for (int sz = blockZ; sz <= endZ; sz++) {
+						float czMin = sz * 16.0F;
+						float czMax = czMin + 16.0F;
+						int gz = Math.floorMod(sz, sizeXZ);
+						int gzBase = gz * sizeY * sizeXZ;
+
+						for (int sx = blockX; sx <= endX; sx++) {
+							float cxMin = sx * 16.0F;
+							float cxMax = cxMin + 16.0F;
+
+							int colState;
+							if (blockState == FrustumIntersection.INSIDE) {
+								colState = FrustumIntersection.INSIDE;
+							} else {
+								colState = shadowFrustum.testColumnVisibility(cxMin, minWorldY, czMin, cxMax, maxWorldY, czMax);
+								if (colState == FrustumIntersection.OUTSIDE) {
+									continue;
+								}
+							}
+
+							int gx = Math.floorMod(sx, sizeXZ);
+							int idx = gzBase + gx;
+							float rx = cxMin + baseOffsetX;
+							float rz = czMin + baseOffsetZ;
+
+							for (int gy = 0; gy < sizeY; gy++, idx += sizeXZ) {
+								if (idx < flagsLen && flags[idx] == 0) {
+									continue;
+								}
+								SectionRenderDispatcher.RenderSection section = byIndex[idx];
+								if (section == null) {
+									continue;
+								}
+								SectionMesh mesh = section.getSectionMesh();
+								if (mesh == null) {
+									continue;
+								}
+								boolean geometry = mesh.hasRenderableLayers();
+								List<BlockEntity> blockEntities = mesh.getRenderableBlockEntities();
+								if (!geometry && (blockEntities == null || blockEntities.isEmpty())) {
+									continue;
+								}
+								float syMin = (minY + gy) * 16.0F;
+								if (colState != FrustumIntersection.INSIDE
+									&& !shadowFrustum.isVisibleBounds(cxMin, syMin, czMin, cxMax, syMin + 16.0F, czMax)) {
+									continue;
+								}
+								if (blockEntities != null && !blockEntities.isEmpty()) {
+									visibleBlockEntities.addAll(blockEntities);
+								}
+								if (geometry) {
+									float ry = syMin + baseOffsetY;
+									int key = Mth.floor((zx * rx + zy * ry + zz * rz) * 0.0625F);
+									shadowSections[count] = section;
+									shadowSectionKeys[count] = key;
+									count++;
+									if (key < minKey) minKey = key;
+									if (key > maxKey) maxKey = key;
+								}
+							}
+						}
+					}
+				}
 			}
-			SectionMesh mesh = section.getSectionMesh();
-			if (mesh == null) {
-				continue;
-			}
-			boolean geometry = mesh.hasRenderableLayers();
-			List<BlockEntity> blockEntities = mesh.getRenderableBlockEntities();
-			if (!geometry && (blockEntities == null || blockEntities.isEmpty())) {
-				continue;
-			}
-			AABB box = section.getBoundingBox();
-			if (!frustum.isVisible(box)) {
-				continue;
-			}
-			if (blockEntities != null && !blockEntities.isEmpty()) {
-				visibleBlockEntities.addAll(blockEntities);
-			}
-			if (geometry) {
-				float rx = (float) (box.minX + 8.0 - cameraX);
-				float ry = (float) (box.minY + 8.0 - cameraY);
-				float rz = (float) (box.minZ + 8.0 - cameraZ);
-				int key = Mth.floor((zx * rx + zy * ry + zz * rz) * 0.0625F);
-				shadowSections[count] = section;
-				shadowSectionKeys[count] = key;
-				count++;
-				minKey = Math.min(minKey, key);
-				maxKey = Math.max(maxKey, key);
+		} else {
+			for (SectionRenderDispatcher.RenderSection section : storage) {
+				if (section == null) {
+					continue;
+				}
+				int idx = section.index;
+				if (idx >= 0 && idx < flagsLen && flags[idx] == 0) {
+					continue;
+				}
+				SectionMesh mesh = section.getSectionMesh();
+				if (mesh == null) {
+					continue;
+				}
+				boolean geometry = mesh.hasRenderableLayers();
+				List<BlockEntity> blockEntities = mesh.getRenderableBlockEntities();
+				if (!geometry && (blockEntities == null || blockEntities.isEmpty())) {
+					continue;
+				}
+				AABB box = section.getBoundingBox();
+				if (!frustum.isVisible(box)) {
+					continue;
+				}
+				if (blockEntities != null && !blockEntities.isEmpty()) {
+					visibleBlockEntities.addAll(blockEntities);
+				}
+				if (geometry) {
+					float rx = (float) (box.minX + 8.0 - cameraX);
+					float ry = (float) (box.minY + 8.0 - cameraY);
+					float rz = (float) (box.minZ + 8.0 - cameraZ);
+					int key = Mth.floor((zx * rx + zy * ry + zz * rz) * 0.0625F);
+					shadowSections[count] = section;
+					shadowSectionKeys[count] = key;
+					count++;
+					if (key < minKey) minKey = key;
+					if (key > maxKey) maxKey = key;
+				}
 			}
 		}
+
 		if (count == 0) {
 			return;
 		}
@@ -501,7 +640,8 @@ public class ShadowRenderer {
 		}
 
 
-		visibleBlockEntities = new ArrayList<>();
+		shadowBlockEntityPool.clear();
+		visibleBlockEntities = shadowBlockEntityPool;
 		setupShadowViewport();
 
 		// Create our camera
@@ -564,7 +704,8 @@ public class ShadowRenderer {
 		GlStateManager._disableCull();
 
 		// Render all opaque terrain unless pack requests not to
-		if (shouldRenderTerrain) {
+		boolean hasTerrainSections = !levelRenderer.getVisibleSections().isEmpty();
+		if (shouldRenderTerrain && hasTerrainSections) {
 			renderShadowTerrain((LevelRenderer) levelRenderer, ChunkSectionLayerGroup.OPAQUE, false);
 		}
 
@@ -618,7 +759,7 @@ public class ShadowRenderer {
 
 		Profiler.get().popPush("translucent terrain");
 
-		if (shouldRenderTranslucent) {
+		if (shouldRenderTranslucent && hasTerrainSections) {
 			renderShadowTerrain((LevelRenderer) levelRenderer, ChunkSectionLayerGroup.TRANSLUCENT, true);
 		}
 
@@ -651,6 +792,7 @@ public class ShadowRenderer {
 		GLDebug.popGroup();
 
 		visibleBlockEntities = null;
+		shadowBlockEntityPool.clear();
 		ACTIVE = false;
 
 		Profiler.get().pop();
@@ -667,8 +809,13 @@ public class ShadowRenderer {
 			culler.setPosition(cameraX, cameraY, cameraZ);
 		}
 
+		if (visibleBlockEntities.isEmpty()) {
+			Profiler.get().pop();
+			return 0;
+		}
+
 		var blockEntityDispatcher = Minecraft.getInstance().getBlockEntityRenderDispatcher();
-		CameraRenderState cameraRenderState = new CameraRenderState();
+		CameraRenderState cameraRenderState = this.reusableCameraRenderState;
 
 		for (BlockEntity entity : visibleBlockEntities) {
 			if (lightsOnly && entity.getBlockState().getLightEmission() == 0) {
@@ -722,7 +869,8 @@ public class ShadowRenderer {
 	private int renderEntities(LevelRendererAccessor levelRenderer, EntityRenderDispatcher dispatcher, SubmitNodeStorage storage, PoseStack modelView, float tickDelta, Frustum frustum, double cameraX, double cameraY, double cameraZ) {
 		Profiler.get().push("cull");
 
-		List<Entity> renderedEntities = new ArrayList<>(32);
+		List<Entity> renderedEntities = this.shadowEntityPool;
+		renderedEntities.clear();
 
 		for (Entity entity : getLevel().entitiesForRendering()) {
 			if (!dispatcher.shouldRender(entity, frustum, cameraX, cameraY, cameraZ, tickDelta) || entity.isSpectator()) {
@@ -732,23 +880,33 @@ public class ShadowRenderer {
 			renderedEntities.add(entity);
 		}
 
+		if (renderedEntities.isEmpty()) {
+			Profiler.get().pop();
+			return 0;
+		}
+
 		Profiler.get().popPush("sort");
 
-		renderedEntities.sort(Comparator.comparingInt(entity -> entity.getType().hashCode()));
+		if (renderedEntities.size() > 1) {
+			renderedEntities.sort(this.entityTypeComparator);
+		}
 
 		Profiler.get().popPush("build entity geometry");
 
-		CameraRenderState cameraRenderState = new CameraRenderState();
+		CameraRenderState cameraRenderState = this.reusableCameraRenderState;
 
-		for (Entity entity : renderedEntities) {
+		for (int i = 0, n = renderedEntities.size(); i < n; i++) {
+			Entity entity = renderedEntities.get(i);
 			float realTickDelta = Minecraft.getInstance().level.tickRateManager().isEntityFrozen(entity) ? tickDelta : CapturedRenderingState.INSTANCE.getRealTickDelta();
 			var state = dispatcher.extractEntity(entity, realTickDelta);
 			dispatcher.submit(state, cameraRenderState, entity.getX(), entity.getY(), entity.getZ(), modelView, storage);
 		}
 
+		int entityCount = renderedEntities.size();
+		renderedEntities.clear();
 		Profiler.get().pop();
 
-		return renderedEntities.size();
+		return entityCount;
 	}
 
 	private int renderPlayerEntity(LevelRendererAccessor levelRenderer, EntityRenderDispatcher dispatcher, SubmitNodeStorage storage, PoseStack modelView, float tickDelta, Frustum frustum, double cameraX, double cameraY, double cameraZ) {
@@ -764,7 +922,7 @@ public class ShadowRenderer {
 		Profiler.get().popPush("build geometry");
 
 		int shadowEntities = 0;
-		CameraRenderState cameraRenderState = new CameraRenderState();
+		CameraRenderState cameraRenderState = this.reusableCameraRenderState;
 
 		if (!player.getPassengers().isEmpty()) {
 			for (int i = 0; i < player.getPassengers().size(); i++) {

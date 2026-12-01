@@ -83,6 +83,7 @@ public final class ComputeProgram extends GlResource {
 		} else {
 			ShaderRenderSystem.dispatchCompute(getWorkGroups(width, height));
 		}
+		ShaderRenderSystem.markDefaultMemoryBarrierPending();
 	}
 
 	public void destroyInternal() {

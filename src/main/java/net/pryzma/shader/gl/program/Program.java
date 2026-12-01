@@ -3,7 +3,7 @@ package net.pryzma.shader.gl.program;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import net.pryzma.shader.gl.GlResource;
 import net.pryzma.shader.gl.ShaderRenderSystem;
-import org.lwjgl.opengl.GL43C;
+import net.pryzma.shader.gl.buffer.ShaderStorageBufferHolder;
 
 public final class Program extends GlResource {
 	private final ProgramUniforms uniforms;
@@ -25,12 +25,15 @@ public final class Program extends GlResource {
 	}
 
 	public void use() {
-		ShaderRenderSystem.memoryBarrier(GL43C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL43C.GL_TEXTURE_FETCH_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
+		ShaderRenderSystem.flushPendingMemoryBarrier();
 		GlStateManager._glUseProgram(getGlId());
 
 		uniforms.update();
 		samplers.update();
 		images.update();
+		if (images.getActiveImages() > 0 || ShaderStorageBufferHolder.hasActiveBuffers()) {
+			ShaderRenderSystem.markDefaultMemoryBarrierPending();
+		}
 	}
 
 	public void destroyInternal() {

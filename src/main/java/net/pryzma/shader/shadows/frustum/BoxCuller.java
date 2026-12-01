@@ -79,6 +79,28 @@ public class BoxCuller {
 	}
 
 
+	public int intersectWorldAab(double minX, double minY, double minZ, double maxX, double maxY, double maxZ) {
+		if (maxX < this.minAllowedX || minX > this.maxAllowedX) {
+			return FrustumIntersection.OUTSIDE;
+		}
+
+		if (maxY < this.minAllowedY || minY > this.maxAllowedY) {
+			return FrustumIntersection.OUTSIDE;
+		}
+
+		if (maxZ < this.minAllowedZ || minZ > this.maxAllowedZ) {
+			return FrustumIntersection.OUTSIDE;
+		}
+
+		if (minX >= this.minAllowedX && maxX <= this.maxAllowedX &&
+			minY >= this.minAllowedY && maxY <= this.maxAllowedY &&
+			minZ >= this.minAllowedZ && maxZ <= this.maxAllowedZ) {
+			return FrustumIntersection.INSIDE;
+		}
+
+		return FrustumIntersection.INTERSECT;
+	}
+
 	@Override
 	public String toString() {
 		return "Box Culling active; max distance " + maxDistance;

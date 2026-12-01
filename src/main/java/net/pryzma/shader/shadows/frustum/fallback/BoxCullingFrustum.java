@@ -1,11 +1,12 @@
 package net.pryzma.shader.shadows.frustum.fallback;
 
 import net.pryzma.shader.shadows.frustum.BoxCuller;
+import net.pryzma.shader.shadows.frustum.ShadowFrustum;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.phys.AABB;
 import org.joml.Matrix4f;
 
-public class BoxCullingFrustum extends Frustum {
+public class BoxCullingFrustum extends Frustum implements ShadowFrustum {
 	private final BoxCuller boxCuller;
 
 	public BoxCullingFrustum(BoxCuller boxCuller) {
@@ -28,6 +29,16 @@ public class BoxCullingFrustum extends Frustum {
 
 	public boolean isVisible(AABB box) {
 		return !boxCuller.isCulled(box);
+	}
+
+	@Override
+	public int testColumnVisibility(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+		return boxCuller.intersectWorldAab(minX, minY, minZ, maxX, maxY, maxZ);
+	}
+
+	@Override
+	public boolean isVisibleBounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+		return !boxCuller.isCulled(minX, minY, minZ, maxX, maxY, maxZ);
 	}
 
 }

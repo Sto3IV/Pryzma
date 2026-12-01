@@ -5,6 +5,7 @@ import com.google.common.collect.ImmutableSet;
 import com.mojang.renderpearl.backend.opengl.GlStateManager;
 import com.mojang.blaze3d.systems.RenderSystem;
 import it.unimi.dsi.fastutil.objects.Object2ObjectMap;
+import net.pryzma.shader.gl.GlStateManagerAccessor;
 import net.pryzma.shader.gl.ShaderRenderSystem;
 import net.pryzma.shader.gl.sampler.GlSampler;
 import net.pryzma.shader.gl.sampler.SamplerBinding;
@@ -14,7 +15,6 @@ import net.pryzma.shader.gl.state.ValueUpdateNotifier;
 import net.pryzma.shader.gl.texture.TextureAccess;
 import net.pryzma.shader.gl.texture.TextureType;
 import net.pryzma.shader.shaderpack.properties.PackRenderTargetDirectives;
-import org.lwjgl.opengl.GL11C;
 import org.lwjgl.opengl.GL20C;
 
 import java.util.ArrayList;
@@ -40,6 +40,12 @@ public class ProgramSamplers {
 		}
 
 		ShaderRenderSystem.unbindAllSamplers();
+	}
+
+	public static void clearActiveListeners() {
+		if (active != null) {
+			active.removeListeners();
+		}
 	}
 
 	public static Builder builder(int program, Set<Integer> reservedTextureUnits) {
@@ -69,15 +75,19 @@ public class ProgramSamplers {
 			initializer = null;
 		}
 
-		// We need to keep the active texture intact, since if we mess it up
+		// We need to keep the active texture intact on non-DSA paths, since if we mess it up
 		// in the middle of RenderType setup, bad things will happen.
-		int activeTexture = GL11C.glGetInteger(GL20C.GL_ACTIVE_TEXTURE) - GL20C.GL_TEXTURE0;
-
-		for (SamplerBinding samplerBinding : samplerBindings) {
-			samplerBinding.update();
+		if (ShaderRenderSystem.isDsaActive()) {
+			for (int i = 0, size = samplerBindings.size(); i < size; i++) {
+				samplerBindings.get(i).update();
+			}
+		} else {
+			int activeTexture = GlStateManagerAccessor.getActiveTexture();
+			for (int i = 0, size = samplerBindings.size(); i < size; i++) {
+				samplerBindings.get(i).update();
+			}
+			GlStateManager._activeTexture(GL20C.GL_TEXTURE0 + activeTexture);
 		}
-
-		GlStateManager._activeTexture(GL20C.GL_TEXTURE0 + activeTexture);
 	}
 
 	public void removeListeners() {

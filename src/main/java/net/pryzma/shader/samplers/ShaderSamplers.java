@@ -139,11 +139,16 @@ public class ShaderSamplers {
 		if (waterShadowEnabled) {
 			usesShadows = true;
 			samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTexture()::getTextureId, separateHardwareSamplers ? null : shadowRenderTargets.getSamplerFor(0), "shadowtex0", "watershadow");
-			samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTextureNoTranslucents()::getTextureId, separateHardwareSamplers ? null : shadowRenderTargets.getSamplerFor(1),
-				"shadowtex1", "shadow");
+			if (samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTextureNoTranslucents()::getTextureId, separateHardwareSamplers ? null : shadowRenderTargets.getSamplerFor(1),
+				"shadowtex1", "shadow")) {
+				shadowRenderTargets.markTranslucentDepthUsed();
+			}
 		} else {
 			usesShadows = samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTexture()::getTextureId, separateHardwareSamplers ? null : shadowRenderTargets.getSamplerFor(0), "shadowtex0", "shadow");
-			usesShadows |= samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTextureNoTranslucents()::getTextureId, separateHardwareSamplers ? null : shadowRenderTargets.getSamplerFor(1), "shadowtex1");
+			if (samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTextureNoTranslucents()::getTextureId, separateHardwareSamplers ? null : shadowRenderTargets.getSamplerFor(1), "shadowtex1")) {
+				usesShadows = true;
+				shadowRenderTargets.markTranslucentDepthUsed();
+			}
 		}
 
 		if (flipped == null) {
@@ -174,7 +179,9 @@ public class ShaderSamplers {
 		}
 
 		if (shadowRenderTargets.isHardwareFiltered(1) && separateHardwareSamplers) {
-			samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTextureNoTranslucents()::getTextureId, shadowRenderTargets.getSamplerFor(1), "shadowtex1HW");
+			if (samplers.addDynamicSampler(TextureType.TEXTURE_2D, shadowRenderTargets.getDepthTextureNoTranslucents()::getTextureId, shadowRenderTargets.getSamplerFor(1), "shadowtex1HW")) {
+				shadowRenderTargets.markTranslucentDepthUsed();
+			}
 		}
 
 		return usesShadows;
@@ -211,18 +218,26 @@ public class ShaderSamplers {
 
 	public static void addWorldDepthSamplers(SamplerHolder samplers, RenderTargets renderTargets) {
 		samplers.addDynamicSampler(renderTargets::getDepthTexture, "depthtex0");
-		samplers.addDynamicSampler(renderTargets.getDepthTextureNoTranslucents()::getTextureId, "depthtex1");
-		samplers.addDynamicSampler(renderTargets.getDepthTextureNoHand()::getTextureId,
-			"depthtex2");
+		if (samplers.addDynamicSampler(renderTargets.getDepthTextureNoTranslucents()::getTextureId, "depthtex1")) {
+			renderTargets.markTranslucentDepthUsed();
+		}
+		if (samplers.addDynamicSampler(renderTargets.getDepthTextureNoHand()::getTextureId,
+			"depthtex2")) {
+			renderTargets.markHandDepthUsed();
+		}
 	}
 
 	public static void addCompositeSamplers(SamplerHolder samplers, RenderTargets renderTargets) {
 		samplers.addDynamicSampler(renderTargets::getDepthTexture,
 			"gdepthtex", "depthtex0");
-		samplers.addDynamicSampler(renderTargets.getDepthTextureNoTranslucents()::getTextureId,
-			"depthtex1");
-		samplers.addDynamicSampler(renderTargets.getDepthTextureNoHand()::getTextureId,
-			"depthtex2");
+		if (samplers.addDynamicSampler(renderTargets.getDepthTextureNoTranslucents()::getTextureId,
+			"depthtex1")) {
+			renderTargets.markTranslucentDepthUsed();
+		}
+		if (samplers.addDynamicSampler(renderTargets.getDepthTextureNoHand()::getTextureId,
+			"depthtex2")) {
+			renderTargets.markHandDepthUsed();
+		}
 	}
 
 	public static void addCustomTextures(SamplerHolder samplers, Object2ObjectMap<String, TextureAccess> customTextures) {

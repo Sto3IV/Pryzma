@@ -12,4 +12,7 @@ public interface PrProgram {
 	int pryzma$getBlockIndex(int program, CharSequence uniformBlockName);
 
 	boolean pryzma$isSetUp();
+
+	default void pryzma$refreshMatrices() {
+	}
 }

@@ -200,21 +200,10 @@ public class CompositeRenderer {
 	}
 
 	private static void setupMipmapping(net.pryzma.shader.targets.RenderTarget target, boolean readFromAlt) {
-		if (target == null) return;
+		if (target == null || target.isMipmapValid(readFromAlt)) return;
 
 		int texture = readFromAlt ? target.getAltTexture() : target.getMainTexture();
 
-		// TODO: Only generate the mipmap if a valid mipmap hasn't been generated or if we've written to the buffer
-		// (since the last mipmap was generated)
-		//
-		// NB: We leave mipmapping enabled even if the buffer is written to again, this appears to match the
-		// behavior of ShadersMod/OptiFine, however I'm not sure if it's desired behavior. It's possible that a
-		// program could use mipmapped sampling with a stale mipmap, which probably isn't great. However, the
-		// sampling mode is always reset between frames, so this only persists after the first program to use
-		// mipmapping on this buffer.
-		//
-		// Also note that this only applies to one of the two buffers in a render target buffer pair - making it
-		// unlikely that this issue occurs in practice with most shader packs.
 		ShaderRenderSystem.generateMipmaps(texture, GL20C.GL_TEXTURE_2D);
 
 		int filter = GL20C.GL_LINEAR_MIPMAP_LINEAR;
@@ -223,6 +212,7 @@ public class CompositeRenderer {
 		}
 
 		ShaderRenderSystem.texParameteri(texture, GL20C.GL_TEXTURE_2D, GL20C.GL_TEXTURE_MIN_FILTER, filter);
+		target.setMipmapValid(readFromAlt, true);
 	}
 
 	public ImmutableSet<Integer> getFlippedAtLeastOnceFinal() {
@@ -272,17 +262,23 @@ public class CompositeRenderer {
 
 			if (ranCompute) {
 				ShaderRenderSystem.memoryBarrier(GL43C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL43C.GL_TEXTURE_FETCH_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
+				renderTargets.invalidateAllMipmaps();
 			}
 
-			Program.unbind();
-
+			// Keep sampler bindings alive across consecutive fragment passes so bindSamplerToUnit cache stays warm.
 			if (renderPass instanceof ComputeOnlyPass) {
+				Program.unbind();
 				GLDebug.popGroup();
 				continue;
 			}
+			ProgramUniforms.clearActiveUniforms();
+			ProgramSamplers.clearActiveListeners();
 
 			if (!renderPass.mipmappedBuffers.isEmpty()) {
-				GlStateManager._activeTexture(GL15C.GL_TEXTURE0);
+				boolean dsa = ShaderRenderSystem.isDsaActive();
+				if (!dsa) {
+					GlStateManager._activeTexture(GL15C.GL_TEXTURE0);
+				}
 
 				for (int index : renderPass.mipmappedBuffers) {
 					setupMipmapping(CompositeRenderer.this.renderTargets.get(index), renderPass.stageReadsFromAlt.contains(index));
@@ -307,6 +303,17 @@ public class CompositeRenderer {
 			this.customUniforms.push(renderPass.program);
 
 			FullScreenQuadRenderer.INSTANCE.renderQuad();
+
+			if (renderPass.program.getActiveImages() > 0) {
+				renderTargets.invalidateAllMipmaps();
+			} else {
+				for (int buffer : renderPass.drawBuffers) {
+					RenderTarget written = renderTargets.get(buffer);
+					if (written != null) {
+						written.setMipmapValid(!renderPass.stageReadsFromAlt.contains(buffer), false);
+					}
+				}
+			}
 
 			BlendModeOverride.restore();
 			GLDebug.popGroup();

@@ -36,6 +36,7 @@ import net.pryzma.shader.vertices.ImmediateState;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Matrix3f;
 import org.joml.Matrix4f;
+import org.joml.Matrix4fc;
 import org.lwjgl.opengl.GL43C;
 import org.lwjgl.opengl.GL46C;
 
@@ -63,6 +64,10 @@ public class ExtendedShader extends GlProgram implements PrProgram {
 	private final float alphaTest;
 	private final boolean usesTessellation;
 	private final Matrix4f tempMatrix4f = new Matrix4f();
+	private final Matrix4f cachedMvSource = new Matrix4f();
+	private final Matrix4f cachedProjSource = new Matrix4f();
+	private boolean hasSentMvInverse;
+	private boolean hasSentProjInverse;
 	private final float[] tempFloats = new float[16];
 	private final float[] tempF = new float[9];
 	private final int normalMat;
@@ -151,27 +156,18 @@ public class ExtendedShader extends GlProgram implements PrProgram {
 	@Override
 	public void pryzma$setupState(List<BindGroupLayout.UniformDescription> samplers) {
 		isSetup = true;
+		ShaderRenderSystem.flushPendingMemoryBarrier();
 		DepthColorStorage.unlockDepthColor();
 
 		CapturedRenderingState.INSTANCE.setCurrentAlphaTest(alphaTest);
 		GlStateManager._glUseProgram(getProgramId());
 
-		if (modelViewInverse > -1) {
-			ShaderRenderSystem.uniformMatrix4fv(modelViewInverse, false, RenderSystem.getModelViewMatrixCopy().invert(tempMatrix4f).get(tempFloats));
-		}
-
-		if (normalMat > -1) {
-			float[] n = RenderSystem.getModelViewMatrixCopy().invert(tempMatrix4f).transpose3x3(normalMatrix).get(tempF);
-			ShaderRenderSystem.uniformMatrix3fv(normalMat, false, n);
+		if (modelViewInverse > -1 || normalMat > -1) {
+			pryzma$updateModelViewUniforms();
 		}
 
 		if (projectionInverse > -1) {
-			org.joml.Matrix4fc proj = ShadowRenderingState.areShadowsCurrentlyBeingRendered()
-				? MatrixUtils.undoRevZ(ShadowRenderer.PROJECTION)
-				: CapturedRenderingState.INSTANCE.getGbufferProjection();
-			if (proj != null) {
-				ShaderRenderSystem.uniformMatrix4fv(projectionInverse, false, proj.invert(tempMatrix4f).get(tempFloats));
-			}
+			pryzma$updateProjectionInverseUniform();
 		}
 
 		ImmediateState.usingTessellation = usesTessellation;
@@ -186,6 +182,9 @@ public class ExtendedShader extends GlProgram implements PrProgram {
 		customUniforms.push(this);
 
 		images.update();
+		if (hasActiveImages() || net.pryzma.shader.gl.buffer.ShaderStorageBufferHolder.hasActiveBuffers()) {
+			ShaderRenderSystem.markDefaultMemoryBarrierPending();
+		}
 
 		BlendModeOverride.restore();
 
@@ -201,6 +200,44 @@ public class ExtendedShader extends GlProgram implements PrProgram {
 			writingToBeforeTranslucent.bind();
 		} else {
 			writingToAfterTranslucent.bind();
+		}
+	}
+
+	private void pryzma$updateModelViewUniforms() {
+		Matrix4fc mv = RenderSystem.getModelViewMatrixCopy();
+		if (hasSentMvInverse && cachedMvSource.equals(mv)) {
+			return;
+		}
+		cachedMvSource.set(mv);
+		hasSentMvInverse = true;
+		mv.invert(tempMatrix4f);
+		if (modelViewInverse > -1) {
+			ShaderRenderSystem.uniformMatrix4fv(modelViewInverse, false, tempMatrix4f.get(tempFloats));
+		}
+		if (normalMat > -1) {
+			ShaderRenderSystem.uniformMatrix3fv(normalMat, false, tempMatrix4f.transpose3x3(normalMatrix).get(tempF));
+		}
+	}
+
+	private void pryzma$updateProjectionInverseUniform() {
+		Matrix4fc proj = ShadowRenderingState.areShadowsCurrentlyBeingRendered()
+			? MatrixUtils.undoRevZ(ShadowRenderer.PROJECTION)
+			: CapturedRenderingState.INSTANCE.getGbufferProjection();
+		if (proj == null || (hasSentProjInverse && cachedProjSource.equals(proj))) {
+			return;
+		}
+		cachedProjSource.set(proj);
+		hasSentProjInverse = true;
+		ShaderRenderSystem.uniformMatrix4fv(projectionInverse, false, proj.invert(tempMatrix4f).get(tempFloats));
+	}
+
+	@Override
+	public void pryzma$refreshMatrices() {
+		if (modelViewInverse > -1 || normalMat > -1) {
+			pryzma$updateModelViewUniforms();
+		}
+		if (projectionInverse > -1) {
+			pryzma$updateProjectionInverseUniform();
 		}
 	}
 

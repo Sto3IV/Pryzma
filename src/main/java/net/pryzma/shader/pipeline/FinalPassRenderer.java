@@ -139,9 +139,8 @@ public class FinalPassRenderer {
 			swap.width = target1.getWidth();
 			swap.height = target1.getHeight();
 			swap.from = renderTargets.createColorFramebuffer(ImmutableSet.of(), new int[]{target});
-			// NB: This is handled in RenderTargets now.
-			//swap.from.readBuffer(target);
-			swap.targetTexture = renderTargets.get(target).getMainTexture();
+			swap.sourceTexture = target1.getAltTexture();
+			swap.targetTexture = target1.getMainTexture();
 
 			swapPasses.add(swap);
 		});
@@ -152,21 +151,10 @@ public class FinalPassRenderer {
 	}
 
 	private static void setupMipmapping(RenderTarget target, boolean readFromAlt) {
-		if (target == null) return;
+		if (target == null || target.isMipmapValid(readFromAlt)) return;
 
 		int texture = readFromAlt ? target.getAltTexture() : target.getMainTexture();
 
-		// TODO: Only generate the mipmap if a valid mipmap hasn't been generated or if we've written to the buffer
-		// (since the last mipmap was generated)
-		//
-		// NB: We leave mipmapping enabled even if the buffer is written to again, this appears to match the
-		// behavior of ShadersMod/OptiFine, however I'm not sure if it's desired behavior. It's possible that a
-		// program could use mipmapped sampling with a stale mipmap, which probably isn't great. However, the
-		// sampling mode is always reset between frames, so this only persists after the first program to use
-		// mipmapping on this buffer.
-		//
-		// Also note that this only applies to one of the two buffers in a render target buffer pair - making it
-		// unlikely that this issue occurs in practice with most shader packs.
 		ShaderRenderSystem.generateMipmaps(texture, GL20C.GL_TEXTURE_2D);
 
 		int filter = GL20C.GL_LINEAR_MIPMAP_LINEAR;
@@ -175,6 +163,7 @@ public class FinalPassRenderer {
 		}
 
 		ShaderRenderSystem.texParameteri(texture, GL20C.GL_TEXTURE_2D, GL20C.GL_TEXTURE_MIN_FILTER, filter);
+		target.setMipmapValid(readFromAlt, true);
 	}
 
 	private static void resetRenderTarget(RenderTarget target) {
@@ -188,6 +177,7 @@ public class FinalPassRenderer {
 
 		ShaderRenderSystem.texParameteri(target.getMainTexture(), GL20C.GL_TEXTURE_2D, GL20C.GL_TEXTURE_MIN_FILTER, filter);
 		ShaderRenderSystem.texParameteri(target.getAltTexture(), GL20C.GL_TEXTURE_2D, GL20C.GL_TEXTURE_MIN_FILTER, filter);
+		target.invalidateMipmaps();
 
 		GlStateManager._bindTexture(0);
 	}
@@ -229,18 +219,25 @@ public class FinalPassRenderer {
 
 			FullScreenQuadRenderer.INSTANCE.begin();
 
+			boolean ranCompute = false;
 			for (ComputeProgram computeProgram : finalPass.computes) {
 				if (computeProgram != null) {
+					ranCompute = true;
 					computeProgram.use();
 					this.customUniforms.push(computeProgram);
 					computeProgram.dispatch(baseWidth, baseHeight);
 				}
 			}
 
-			ShaderRenderSystem.memoryBarrier(GL43C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL43C.GL_TEXTURE_FETCH_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
+			if (ranCompute) {
+				ShaderRenderSystem.memoryBarrier(GL43C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL43C.GL_TEXTURE_FETCH_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
+				renderTargets.invalidateAllMipmaps();
+			}
 
 			if (!finalPass.mipmappedBuffers.isEmpty()) {
-				GlStateManager._activeTexture(GL15C.GL_TEXTURE0);
+				if (!ShaderRenderSystem.isDsaActive()) {
+					GlStateManager._activeTexture(GL15C.GL_TEXTURE0);
+				}
 
 				for (int index : finalPass.mipmappedBuffers) {
 					setupMipmapping(renderTargets.get(index), finalPass.stageReadsFromAlt.contains(index));
@@ -279,19 +276,19 @@ public class FinalPassRenderer {
 			resetRenderTarget(renderTargets.get(i));
 		}
 
-		for (SwapPass swapPass : swapPasses) {
-			// NB: We need to use bind(), not bindAsReadBuffer()... Previously we used bindAsReadBuffer() here which
-			//     broke TAA on many packs and on many drivers.
-			//
-			// Note that glCopyTexSubImage2D reads from the current GL_READ_BUFFER (given by glReadBuffer()) for the
-			// current framebuffer bound to GL_FRAMEBUFFER, but that is distinct from the current GL_READ_FRAMEBUFFER,
-			// which is what bindAsReadBuffer() binds.
-			//
-			// Also note that RenderTargets already calls readBuffer(0) for us.
-			swapPass.from.bind();
+		boolean useCopyImage = ShaderRenderSystem.supportsCopyImage();
+		for (int i = 0, size = swapPasses.size(); i < size; i++) {
+			SwapPass swapPass = swapPasses.get(i);
+			if (useCopyImage) {
+				ShaderRenderSystem.copyImageSubData2D(swapPass.sourceTexture, swapPass.targetTexture, swapPass.width, swapPass.height);
+			} else {
+				// NB: We need to use bind(), not bindAsReadBuffer()... Previously we used bindAsReadBuffer() here which
+				//     broke TAA on many packs and on many drivers.
+				swapPass.from.bind();
 
-			GlStateManager._bindTexture(swapPass.targetTexture);
-			GL11C.glCopyTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, 0, swapPass.width, swapPass.height);
+				GlStateManager._bindTexture(swapPass.targetTexture);
+				GL11C.glCopyTexSubImage2D(GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, 0, swapPass.width, swapPass.height);
+			}
 		}
 
 		// Make sure to reset the viewport to how it was before... Otherwise weird issues could occur.
@@ -317,6 +314,7 @@ public class FinalPassRenderer {
 			swapPass.from = renderTargets.createColorFramebuffer(ImmutableSet.of(), new int[]{swapPass.target});
 			swapPass.width = target.getWidth();
 			swapPass.height = target.getHeight();
+			swapPass.sourceTexture = target.getAltTexture();
 			swapPass.targetTexture = target.getMainTexture();
 		}
 	}
@@ -462,6 +460,7 @@ public class FinalPassRenderer {
 		public int width;
 		public int height;
 		GlFramebuffer from;
+		int sourceTexture;
 		int targetTexture;
 	}
 }

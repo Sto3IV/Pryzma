@@ -38,6 +38,7 @@ public class ShadowRenderTargets {
 	private final int size;
 	private boolean fullClearRequired;
 	private boolean translucentDepthDirty;
+	private boolean usesTranslucentDepth;
 
 	public ShadowRenderTargets(WorldRenderingPipeline pipeline, int resolution, PackShadowDirectives shadowDirectives) {
 		this.shadowDirectives = shadowDirectives;
@@ -168,7 +169,14 @@ public class ShadowRenderTargets {
 		return depthSourceFb;
 	}
 
+	public void markTranslucentDepthUsed() {
+		this.usesTranslucentDepth = true;
+	}
+
 	public void copyPreTranslucentDepth() {
+		if (!usesTranslucentDepth) {
+			return;
+		}
 		if (translucentDepthDirty) {
 			translucentDepthDirty = false;
 			ShaderRenderSystem.blitFramebuffer(depthSourceFb.getId(), noTranslucentsDestFb.getId(), 0, 0, resolution, resolution,

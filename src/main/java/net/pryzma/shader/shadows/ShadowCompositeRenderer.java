@@ -205,11 +205,12 @@ public class ShadowCompositeRenderer {
 				ShaderRenderSystem.memoryBarrier(GL43C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL43C.GL_TEXTURE_FETCH_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT);
 			}
 
-			Program.unbind();
-
 			if (renderPass instanceof ComputeOnlyPass) {
+				Program.unbind();
 				continue;
 			}
+			ProgramUniforms.clearActiveUniforms();
+			ProgramSamplers.clearActiveListeners();
 
 			if (!renderPass.mipmappedBuffers.isEmpty()) {
 				GlStateManager._activeTexture(GL13C.GL_TEXTURE0);
@@ -237,6 +238,7 @@ public class ShadowCompositeRenderer {
 
 		// Make sure to reset the viewport to how it was before... Otherwise weird issues could occur.
 		ProgramUniforms.clearActiveUniforms();
+		ProgramSamplers.clearActiveSamplers();
 		GlStateManager._glUseProgram(0);
 
 		// TODO IMS: Apparantly we are not supposed to do this for shadowcomp...

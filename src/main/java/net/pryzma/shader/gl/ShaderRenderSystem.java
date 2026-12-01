@@ -50,10 +50,13 @@ public class ShaderRenderSystem {
 	private static boolean hasMultibind;
 	private static boolean supportsCompute;
 	private static boolean supportsTesselation;
+	private static boolean supportsCopyImage;
 	private static int polygonMode = GL43C.GL_FILL;
 	private static int backupPolygonMode = GL43C.GL_FILL;
 	private static int[] samplers;
 	private static boolean[] desyncedTextureUnits;
+	private static final int DEFAULT_MEMORY_BARRIER_BITS = GL43C.GL_SHADER_IMAGE_ACCESS_BARRIER_BIT | GL43C.GL_TEXTURE_FETCH_BARRIER_BIT | GL43C.GL_SHADER_STORAGE_BARRIER_BIT;
+	private static int pendingMemoryBarrierBits;
 
 	public static void initRenderer() {
 		if (GL.getCapabilities().OpenGL45) {
@@ -72,9 +75,28 @@ public class ShaderRenderSystem {
 
 		supportsCompute = GL.getCapabilities().glDispatchCompute != MemoryUtil.NULL;
 		supportsTesselation = GL.getCapabilities().GL_ARB_tessellation_shader || GL.getCapabilities().OpenGL40;
+		supportsCopyImage = GL.getCapabilities().OpenGL43 || GL.getCapabilities().GL_ARB_copy_image;
 
 		samplers = new int[SamplerLimits.get().getMaxTextureUnits()];
 		desyncedTextureUnits = new boolean[samplers.length];
+		pendingMemoryBarrierBits = 0;
+	}
+
+	public static boolean isDsaActive() {
+		return dsaState instanceof DSAARB;
+	}
+
+	public static boolean supportsCopyImage() {
+		return supportsCopyImage;
+	}
+
+	public static void copyImageSubData2D(int srcTexture, int dstTexture, int width, int height) {
+		RenderSystem.assertOnRenderThread();
+		if (GL.getCapabilities().OpenGL43) {
+			GL43C.glCopyImageSubData(srcTexture, GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, dstTexture, GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, width, height, 1);
+		} else {
+			org.lwjgl.opengl.ARBCopyImage.glCopyImageSubData(srcTexture, GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, dstTexture, GL11C.GL_TEXTURE_2D, 0, 0, 0, 0, width, height, 1);
+		}
 	}
 
 	public static void getIntegerv(int pname, int[] params) {
@@ -333,8 +355,23 @@ public class ShaderRenderSystem {
 	public static void memoryBarrier(int barriers) {
 		RenderSystem.assertOnRenderThread();
 
-		if (supportsCompute) {
+		if (supportsCompute && barriers != 0) {
 			GL45C.glMemoryBarrier(barriers);
+			pendingMemoryBarrierBits &= ~barriers;
+		}
+	}
+
+	public static void markDefaultMemoryBarrierPending() {
+		pendingMemoryBarrierBits |= DEFAULT_MEMORY_BARRIER_BITS;
+	}
+
+	// Celian: Do we actually need to stall L1/L2 caches with glMemoryBarrier before every composite pass?
+	// Ranni: Only if compute, image2D writes, or active SSBOs ran since the last barrier. Fragment targets don't need babysitting.
+	public static void flushPendingMemoryBarrier() {
+		if (pendingMemoryBarrierBits != 0 && supportsCompute) {
+			RenderSystem.assertOnRenderThread();
+			GL45C.glMemoryBarrier(pendingMemoryBarrierBits);
+			pendingMemoryBarrierBits = 0;
 		}
 	}
 

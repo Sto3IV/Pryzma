@@ -74,6 +74,7 @@
     "shadows.MixinBeaconRenderer",
     "shadows.MixinLevelRenderer",
     "shadows.MixinRenderSection",
+    "shadows.RotatingSectionStorageAccessor",
     "sky.MixinClientLevelData_DisableVoidPlane",
     "sky.MixinOptions_CloudsOverride",
     "state_tracking.MixinPostChain",

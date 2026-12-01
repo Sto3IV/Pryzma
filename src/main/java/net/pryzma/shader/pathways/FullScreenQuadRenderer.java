@@ -33,14 +33,11 @@ public class FullScreenQuadRenderer {
 		GL30C.glBindVertexArray(vao);
 		GL15C.glBindBuffer(GL15C.GL_ARRAY_BUFFER, vbo);
 
+		// Single oversized clipped triangle covers [0,1]x[0,1] without diagonal quad helper overshading.
 		float[] vertices = {
 			0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
-			1.0F, 0.0F, 0.0F, 1.0F, 0.0F,
-			1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
-
-			0.0F, 0.0F, 0.0F, 0.0F, 0.0F,
-			1.0F, 1.0F, 0.0F, 1.0F, 1.0F,
-			0.0F, 1.0F, 0.0F, 0.0F, 1.0F
+			2.0F, 0.0F, 0.0F, 2.0F, 0.0F,
+			0.0F, 2.0F, 0.0F, 0.0F, 2.0F
 		};
 
 		FloatBuffer buffer = MemoryUtil.memAllocFloat(vertices.length);
@@ -74,7 +71,7 @@ public class FullScreenQuadRenderer {
 
 	public void renderQuad() {
 		ShaderRenderSystem.overridePolygonMode();
-		GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 6);
+		GL11C.glDrawArrays(GL11C.GL_TRIANGLES, 0, 3);
 		ShaderRenderSystem.restorePolygonMode();
 	}
 

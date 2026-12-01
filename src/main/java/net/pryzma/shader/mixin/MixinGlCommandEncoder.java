@@ -93,11 +93,8 @@ public class MixinGlCommandEncoder {
 			GlStateManager._glBindFramebuffer(GL46C.GL_FRAMEBUFFER, tempFBO);
 		}
 
-		if (PryzmaShaders.isPackInUseQuick() || ((RenderPassInterface) glRenderPass).pryzma$getCustomPass() != null) {
-			this.lastPipeline = null;
-		}
-
 		if (((RenderPassInterface) glRenderPass).pryzma$getCustomPass() != null) {
+			this.lastPipeline = null;
 			cir.cancel();
 
 			BlendModeOverride.restore();
@@ -118,11 +115,20 @@ public class MixinGlCommandEncoder {
 			GlStateManager._disableCull();
 			GlStateManager._colorMask(15);
 		}
+		// Celian: Can we stop nuking GlCommandEncoder.lastPipeline on every consecutive terrain draw?
+		// Ranni: Only if you remember to refresh inverse ModelView/Proj matrices before returning, otherwise half the world forgets how to project shadows.
+		if (glRenderPass.pipeline != null && glRenderPass.pipeline.program() instanceof PrProgram prProgram) {
+			if (!prProgram.pryzma$isSetUp()) {
+				this.lastPipeline = null;
+			} else if (this.lastPipeline == glRenderPass.pipeline) {
+				prProgram.pryzma$refreshMatrices();
+			}
+			((RenderPassInterface) glRenderPass).pryzma$skipNullUniforms();
+		} else if (PryzmaShaders.isPackInUseQuick()) {
+			this.lastPipeline = null;
+		}
 		if (glRenderPass.pipeline != null && glRenderPass.pipeline.program() instanceof ExtendedShader shader) {
 			ImmediateState.usingTessellation = shader.usesTessellation();
-		}
-		if (glRenderPass.pipeline != null && glRenderPass.pipeline.program() instanceof PrProgram) {
-			((RenderPassInterface) glRenderPass).pryzma$skipNullUniforms();
 		}
 	}
 
@@ -141,8 +147,14 @@ public class MixinGlCommandEncoder {
 
 	@Inject(method = "submitRenderPass", at = @At("HEAD"))
 	private void pryzma$clearState(CallbackInfo ci) {
-		programsToClear.forEach(PrProgram::pryzma$clearState);
-		programsToClear.clear();
+		int count = programsToClear.size();
+		if (count > 0) {
+			for (int i = 0; i < count; i++) {
+				programsToClear.get(i).pryzma$clearState();
+			}
+			programsToClear.clear();
+			this.lastPipeline = null;
+		}
 	}
 
 	@ModifyArg(method = "executeDraws", index = 0, at = @At(value = "INVOKE", target = "Lorg/lwjgl/opengl/GL33C;nglMultiDrawElementsBaseVertex(IJIJIJ)V"))

@@ -3,11 +3,12 @@ package net.pryzma.shader.shadows.frustum.fallback;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
 import net.minecraft.world.phys.AABB;
+import net.pryzma.shader.shadows.frustum.ShadowFrustum;
 import org.joml.FrustumIntersection;
 import org.joml.Matrix4fc;
 import org.joml.Matrix4f;
 
-public class NonCullingFrustum extends Frustum {
+public class NonCullingFrustum extends Frustum implements ShadowFrustum {
 
 	public NonCullingFrustum() {
 		super(new Matrix4f(), new Matrix4f());
@@ -27,6 +28,16 @@ public class NonCullingFrustum extends Frustum {
 
 	@Override
 	public boolean isVisible(AABB box) {
+		return true;
+	}
+
+	@Override
+	public int testColumnVisibility(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+		return FrustumIntersection.INSIDE;
+	}
+
+	@Override
+	public boolean isVisibleBounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
 		return true;
 	}
 

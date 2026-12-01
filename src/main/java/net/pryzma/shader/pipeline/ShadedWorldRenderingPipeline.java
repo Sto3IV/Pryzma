@@ -1029,6 +1029,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 			this.shadowRenderer.renderShadows(worldRenderer, playerCamera);
 		}
 
+		renderTargets.invalidateAllMipmaps();
 		prepareRenderer.renderAll();
 	}
 
@@ -1070,6 +1071,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 		// We need to copy the current depth texture so that depthtex1 can contain the depth values for
 		// all non-translucent content, as required.
 		renderTargets.copyPreTranslucentDepth();
+		renderTargets.invalidateAllMipmaps();
 
 		deferredRenderer.renderAll();
 
@@ -1092,6 +1094,7 @@ public class ShadedWorldRenderingPipeline implements WorldRenderingPipeline, Sha
 	public void finalizeLevelRendering() {
 		isRenderingWorld = false;
 		removePhaseIfNeeded();
+		renderTargets.invalidateAllMipmaps();
 		compositeRenderer.renderAll();
 		finalPassRenderer.renderFinalPass();
 	}

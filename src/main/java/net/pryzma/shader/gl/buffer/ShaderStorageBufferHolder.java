@@ -50,6 +50,10 @@ public class ShaderStorageBufferHolder {
 		return x / 1024L / 1024L;
 	}
 
+	public static boolean hasActiveBuffers() {
+		return !ACTIVE_BUFFERS.isEmpty();
+	}
+
 	public static void forceDeleteBuffers() {
 		if (!ACTIVE_BUFFERS.isEmpty()) {
 			PryzmaShaders.logger.warn("Found " + ACTIVE_BUFFERS.size() + " stored buffers with a total size of " + ACTIVE_BUFFERS.stream().map(ShaderStorageBuffer::getSize).reduce(0L, Long::sum) + ", forcing them to be deleted.");

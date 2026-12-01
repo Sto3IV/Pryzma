@@ -3,6 +3,7 @@ package net.pryzma.shader.shadows.frustum.advanced;
 import com.sun.management.HotSpotDiagnosticMXBean;
 import com.sun.management.VMOption;
 import net.pryzma.shader.shadows.frustum.BoxCuller;
+import net.pryzma.shader.shadows.frustum.ShadowFrustum;
 import net.minecraft.client.renderer.culling.Frustum;
 import net.minecraft.world.phys.AABB;
 import org.joml.FrustumIntersection;
@@ -32,38 +33,13 @@ import java.lang.management.ManagementFactory;
  * are not sensitive to the specific internal ordering of planes and corners, in order to avoid potential bugs at the
  * cost of slightly more computations.</p>
  */
-public class AdvancedShadowCullingFrustum extends Frustum {
+public class AdvancedShadowCullingFrustum extends Frustum implements ShadowFrustum {
 	private static final int MAX_CLIPPING_PLANES = 13;
 	protected final BoxCuller boxCuller;
-	/**
-	 * We store each plane equation as a Vector4f.
-	 *
-	 * <p>We can represent a plane equation of the form <code>ax + by + cz = d</code> as a 4-dimensional vector
-	 * of the form <code>(a, b, c, -d)</code>. In the special case of a plane that intersects the origin, we get
-	 * the 4-dimensional vector <code>(a, b, c, 0)</code>. (a, b, c) is the normal vector of the plane, and d is the
-	 * distance of the plane from the origin along that normal vector.</p>
-	 *
-	 * <p>Then, to test a given point (x, y, z) against the plane, we simply extend that point to a 4-component
-	 * homogenous vector (x, y, z, 1), and then compute the dot product. Computing the dot product gives us
-	 * ax + by + cz - d = 0, or, rearranged, our original plane equation of ax = by + cz = d.</p>
-	 *
-	 * <p>Note that, for the purposes of frustum culling, we usually aren't interested in computing whether a point
-	 * lies exactly on a plane. Rather, we are interested in determining which side of the plane the point exists on
-	 * - the side closer to the origin, or the side farther away from the origin. Fortunately, doing this with the
-	 * dot product is still simple. If the dot product is negative, then the point lies closer to the origin than the
-	 * plane, and if the dot product is positive, then the point lies further from the origin than the plane.</p>
-	 *
-	 * <p>In this case, if the point is closer to the origin than the plane, it is outside of the area enclosed by the
-	 * plane, and if the point is farther from the origin than the plane, it is inside the area enclosed by the plane.</p>
-	 *
-	 * <p>So:
-	 * <ul>
-	 *     <li>dot(plane, point) > 0 implies the point is inside</li>
-	 *     <li>dot(plane, point) < 0 implies that the point is outside</li>
-	 * </ul>
-	 * </p>
-	 */
-	private final float[][] planes = new float[MAX_CLIPPING_PLANES][4];
+	private final float[] planeX = new float[MAX_CLIPPING_PLANES];
+	private final float[] planeY = new float[MAX_CLIPPING_PLANES];
+	private final float[] planeZ = new float[MAX_CLIPPING_PLANES];
+	private final float[] planeW = new float[MAX_CLIPPING_PLANES];
 	private final Vector3f shadowLightVectorFromOrigin;
 	// The center coordinates of this frustum.
 	public double x;
@@ -91,9 +67,12 @@ public class AdvancedShadowCullingFrustum extends Frustum {
 		this.boxCuller = boxCuller;
 	}
 
-	private void addPlane(float[] plane) {
-		planes[planeCount] = plane;
-		planeCount += 1;
+	private void addPlane(float px, float py, float pz, float pw) {
+		int idx = planeCount++;
+		planeX[idx] = px;
+		planeY[idx] = py;
+		planeZ[idx] = pz;
+		planeW[idx] = pw;
 	}
 
 	/**
@@ -124,7 +103,7 @@ public class AdvancedShadowCullingFrustum extends Frustum {
 			isBack[planeIndex] = back;
 
 			if (back || edge) {
-				addPlane(new float[] { plane.x, plane.y, plane.z, plane.w });
+				addPlane(plane.x, plane.y, plane.z, plane.w);
 			}
 		}
 
@@ -270,7 +249,7 @@ public class AdvancedShadowCullingFrustum extends Frustum {
 			}
 		}*/
 
-		addPlane(new float[] { plane.x, plane.y, plane.z, plane.w });
+		addPlane(plane.x, plane.y, plane.z, plane.w);
 	}
 
 	// Note: These functions are copied & modified from the vanilla Frustum class.
@@ -291,7 +270,58 @@ public class AdvancedShadowCullingFrustum extends Frustum {
 			return false;
 		}
 
-		return this.isVisible(aabb.minX, aabb.minY, aabb.minZ, aabb.maxX, aabb.maxY, aabb.maxZ) != FrustumIntersection.OUTSIDE;
+		return checkCornerVisibilityBool(
+			(float) (aabb.minX - this.x),
+			(float) (aabb.minY - this.y),
+			(float) (aabb.minZ - this.z),
+			(float) (aabb.maxX - this.x),
+			(float) (aabb.maxY - this.y),
+			(float) (aabb.maxZ - this.z)
+		);
+	}
+
+	@Override
+	public boolean isVisibleBounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+		if (boxCuller != null && boxCuller.isCulled(minX, minY, minZ, maxX, maxY, maxZ)) {
+			return false;
+		}
+
+		return checkCornerVisibilityBool(
+			(float) (minX - this.x),
+			(float) (minY - this.y),
+			(float) (minZ - this.z),
+			(float) (maxX - this.x),
+			(float) (maxY - this.y),
+			(float) (maxZ - this.z)
+		);
+	}
+
+	@Override
+	public int testColumnVisibility(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+		int boxState = FrustumIntersection.INSIDE;
+		if (boxCuller != null) {
+			boxState = boxCuller.intersectWorldAab(minX, minY, minZ, maxX, maxY, maxZ);
+			if (boxState == FrustumIntersection.OUTSIDE) {
+				return FrustumIntersection.OUTSIDE;
+			}
+		}
+
+		// Celian: SafeZoneCullingFrustum uses != 0 on checkCornerVisibility while testColumnVisibility uses JOML FrustumIntersection.
+		// Ranni: Touch the 0/1/2 return contract inside checkCornerVisibility again and SafeZone silently marks OUTSIDE chunks visible. Leave this mapping alone.
+		int frustumState = checkCornerVisibility(
+			(float) (minX - this.x),
+			(float) (minY - this.y),
+			(float) (minZ - this.z),
+			(float) (maxX - this.x),
+			(float) (maxY - this.y),
+			(float) (maxZ - this.z)
+		);
+		if (frustumState == 0) {
+			return FrustumIntersection.OUTSIDE;
+		}
+		return (frustumState == 1 && boxState == FrustumIntersection.INSIDE)
+			? FrustumIntersection.INSIDE
+			: FrustumIntersection.INTERSECT;
 	}
 
 	// Fast AABB intersection test
@@ -351,38 +381,47 @@ public class AdvancedShadowCullingFrustum extends Frustum {
 	 */
 	protected int checkCornerVisibility(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
 		boolean inside = true;
+		final float[] px = this.planeX;
+		final float[] py = this.planeY;
+		final float[] pz = this.planeZ;
+		final float[] pw = this.planeW;
+		final int count = this.planeCount;
 
-		for (int i = 0; i < planeCount; ++i) {
-			float[] plane = this.planes[i];
+		if (FMA_SUPPORT) {
+			for (int i = 0; i < count; ++i) {
+				float a = px[i], b = py[i], c = pz[i], d = pw[i];
+				float outX = (a < 0) ? minX : maxX;
+				float outY = (b < 0) ? minY : maxY;
+				float outZ = (c < 0) ? minZ : maxZ;
 
-			// Check if plane is inside or intersecting.
-			// This is ported from JOML's FrustumIntersection.
-
-			float outsideBoundX = (plane[0] < 0) ? minX : maxX;
-			float outsideBoundY = (plane[1] < 0) ? minY : maxY;
-			float outsideBoundZ = (plane[2] < 0) ? minZ : maxZ;
-
-			// Use Math.fma for the dot product calculation to get vectorization (sorry old Intel users)
-			if (FMA_SUPPORT) {
-				if (Math.fma(plane[0], outsideBoundX, Math.fma(plane[1], outsideBoundY, plane[2] * outsideBoundZ)) >= -plane[3]) {
-					inside &= Math.fma(plane[0], (plane[0] < 0 ? maxX : minX),
-						Math.fma(plane[1], (plane[1] < 0 ? maxY : minY),
-							Math.fma(plane[2], (plane[2] < 0 ? maxZ : minZ), plane[3]))) >= 0;
-				} else {
-					return FrustumIntersection.OUTSIDE;
+				if (Math.fma(a, outX, Math.fma(b, outY, c * outZ)) < -d) {
+					return 0;
 				}
-			} else {
-				if (safeFMA(plane[0], outsideBoundX, safeFMA(plane[1], outsideBoundY, plane[2] * outsideBoundZ)) >= -plane[3]) {
-					inside &= safeFMA(plane[0], (plane[0] < 0 ? maxX : minX),
-						safeFMA(plane[1], (plane[1] < 0 ? maxY : minY),
-							safeFMA(plane[2], (plane[2] < 0 ? maxZ : minZ), plane[3]))) >= 0;
-				} else {
-					return FrustumIntersection.OUTSIDE;
+				if (inside) {
+					inside = Math.fma(a, (a < 0 ? maxX : minX),
+						Math.fma(b, (b < 0 ? maxY : minY),
+							Math.fma(c, (c < 0 ? maxZ : minZ), d))) >= 0;
+				}
+			}
+		} else {
+			for (int i = 0; i < count; ++i) {
+				float a = px[i], b = py[i], c = pz[i], d = pw[i];
+				float outX = (a < 0) ? minX : maxX;
+				float outY = (b < 0) ? minY : maxY;
+				float outZ = (c < 0) ? minZ : maxZ;
+
+				if (safeFMA(a, outX, safeFMA(b, outY, c * outZ)) < -d) {
+					return 0;
+				}
+				if (inside) {
+					inside = safeFMA(a, (a < 0 ? maxX : minX),
+						safeFMA(b, (b < 0 ? maxY : minY),
+							safeFMA(c, (c < 0 ? maxZ : minZ), d))) >= 0;
 				}
 			}
 		}
 
-		return inside ? FrustumIntersection.INSIDE : FrustumIntersection.INTERSECT;
+		return inside ? 1 : 2;
 	}
 
 	/**
@@ -397,15 +436,33 @@ public class AdvancedShadowCullingFrustum extends Frustum {
 	 * @return true if visible, false if not.
 	 */
 	public boolean checkCornerVisibilityBool(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
-		for (int i = 0; i < planeCount; ++i) {
-			float[] plane = planes[i];
+		final float[] px = this.planeX;
+		final float[] py = this.planeY;
+		final float[] pz = this.planeZ;
+		final float[] pw = this.planeW;
+		final int count = this.planeCount;
 
-			float outsideBoundX = (plane[0] < 0) ? minX : maxX;
-			float outsideBoundY = (plane[1] < 0) ? minY : maxY;
-			float outsideBoundZ = (plane[2] < 0) ? minZ : maxZ;
+		if (FMA_SUPPORT) {
+			for (int i = 0; i < count; ++i) {
+				float a = px[i], b = py[i], c = pz[i];
+				float outX = (a < 0) ? minX : maxX;
+				float outY = (b < 0) ? minY : maxY;
+				float outZ = (c < 0) ? minZ : maxZ;
 
-			if (Math.fma(plane[0], outsideBoundX, Math.fma(plane[1], outsideBoundY, plane[2] * outsideBoundZ)) < -plane[3]) {
-				return false;
+				if (Math.fma(a, outX, Math.fma(b, outY, c * outZ)) < -pw[i]) {
+					return false;
+				}
+			}
+		} else {
+			for (int i = 0; i < count; ++i) {
+				float a = px[i], b = py[i], c = pz[i];
+				float outX = (a < 0) ? minX : maxX;
+				float outY = (b < 0) ? minY : maxY;
+				float outZ = (c < 0) ? minZ : maxZ;
+
+				if (safeFMA(a, outX, safeFMA(b, outY, c * outZ)) < -pw[i]) {
+					return false;
+				}
 			}
 		}
 

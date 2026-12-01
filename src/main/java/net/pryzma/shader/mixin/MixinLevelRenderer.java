@@ -19,6 +19,7 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.renderer.LevelRenderer;
 import net.minecraft.client.renderer.LevelTargetBundle;
+import net.minecraft.client.renderer.chunk.ChunkSectionLayer;
 import net.minecraft.client.renderer.chunk.ChunkSectionLayerGroup;
 import net.minecraft.client.renderer.chunk.ChunkSectionsToRender;
 import net.minecraft.client.renderer.feature.FeatureRenderDispatcher;
@@ -47,6 +48,7 @@ import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.Redirect;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 import java.util.OptionalDouble;
@@ -61,6 +63,25 @@ public class MixinLevelRenderer {
 	@Shadow
 	@Final
 	private LevelRenderState levelRenderState;
+
+	// Celian: Wait, why did changing render distance in-world throw NPE in ChunkSectionLayer.pipeline()?
+	// Ranni: RenderPipelines.<clinit> reads LevelRenderer.OIT_COEFFICIENT_COUNT before RenderPipelines finishes initializing. Eagerly calling ChunkSectionLayer.values() in static init freezes SOLID.pipeline to null. Lazy-init forever.
+	@Unique
+	private static ChunkSectionLayer[] pryzma$chunkLayers;
+
+	@Redirect(
+		method = {"extractSectionDrawGroups", "prepareChunkRenders", "prepareChunkRendersIndirect"},
+		at = @At(value = "INVOKE", target = "Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;values()[Lnet/minecraft/client/renderer/chunk/ChunkSectionLayer;"),
+		require = 1
+	)
+	private static ChunkSectionLayer[] pryzma$cachedChunkSectionLayers() {
+		ChunkSectionLayer[] layers = pryzma$chunkLayers;
+		if (layers == null) {
+			layers = ChunkSectionLayer.values();
+			pryzma$chunkLayers = layers;
+		}
+		return layers;
+	}
 
 	@Unique
 	private WorldRenderingPipeline pipeline;

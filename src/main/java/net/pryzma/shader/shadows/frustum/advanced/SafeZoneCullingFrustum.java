@@ -48,4 +48,60 @@ public class SafeZoneCullingFrustum extends AdvancedShadowCullingFrustum {
 		return isVisible(minX, minY, minZ, maxX, maxY, maxZ);
 	}
 
+	@Override
+	public boolean isVisibleBounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+		if (distanceCuller != null && distanceCuller.isCulled(minX, minY, minZ, maxX, maxY, maxZ)) {
+			return false;
+		}
+
+		if (boxCuller != null && !boxCuller.isCulled(minX, minY, minZ, maxX, maxY, maxZ)) {
+			return true;
+		}
+
+		return checkCornerVisibilityBool(
+			(float) (minX - this.x),
+			(float) (minY - this.y),
+			(float) (minZ - this.z),
+			(float) (maxX - this.x),
+			(float) (maxY - this.y),
+			(float) (maxZ - this.z)
+		);
+	}
+
+	@Override
+	public int testColumnVisibility(float minX, float minY, float minZ, float maxX, float maxY, float maxZ) {
+		int distState = FrustumIntersection.INSIDE;
+		if (distanceCuller != null) {
+			distState = distanceCuller.intersectWorldAab(minX, minY, minZ, maxX, maxY, maxZ);
+			if (distState == FrustumIntersection.OUTSIDE) {
+				return FrustumIntersection.OUTSIDE;
+			}
+		}
+
+		int safeState = FrustumIntersection.OUTSIDE;
+		if (boxCuller != null) {
+			safeState = boxCuller.intersectWorldAab(minX, minY, minZ, maxX, maxY, maxZ);
+			if (safeState == FrustumIntersection.INSIDE && distState == FrustumIntersection.INSIDE) {
+				return FrustumIntersection.INSIDE;
+			}
+		}
+
+		int frustumState = checkCornerVisibility(
+			(float) (minX - this.x),
+			(float) (minY - this.y),
+			(float) (minZ - this.z),
+			(float) (maxX - this.x),
+			(float) (maxY - this.y),
+			(float) (maxZ - this.z)
+		);
+		if (frustumState == 0 && safeState == FrustumIntersection.OUTSIDE) {
+			return FrustumIntersection.OUTSIDE;
+		}
+		if ((frustumState == 1 || safeState == FrustumIntersection.INSIDE)
+			&& distState == FrustumIntersection.INSIDE) {
+			return FrustumIntersection.INSIDE;
+		}
+		return FrustumIntersection.INTERSECT;
+	}
+
 }

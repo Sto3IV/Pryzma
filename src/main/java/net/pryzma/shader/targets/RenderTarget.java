@@ -23,6 +23,8 @@ public class RenderTarget {
 	private int width;
 	private int height;
 	private boolean isValid;
+	private boolean mainMipmapValid;
+	private boolean altMipmapValid;
 	private String name;
 
 	public RenderTarget(Builder builder) {
@@ -82,10 +84,29 @@ public class RenderTarget {
 
 		this.width = width;
 		this.height = height;
+		this.mainMipmapValid = false;
+		this.altMipmapValid = false;
 
 		resizeTexture(mainTexture, width, height, false);
 
 		resizeTexture(altTexture, width, height, true);
+	}
+
+	public boolean isMipmapValid(boolean alt) {
+		return alt ? altMipmapValid : mainMipmapValid;
+	}
+
+	public void setMipmapValid(boolean alt, boolean valid) {
+		if (alt) {
+			this.altMipmapValid = valid;
+		} else {
+			this.mainMipmapValid = valid;
+		}
+	}
+
+	public void invalidateMipmaps() {
+		this.mainMipmapValid = false;
+		this.altMipmapValid = false;
 	}
 
 	public InternalTextureFormat getInternalFormat() {

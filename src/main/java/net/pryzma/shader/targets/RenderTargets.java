@@ -36,6 +36,8 @@ public class RenderTargets {
 	private boolean fullClearRequired;
 	private boolean translucentDepthDirty;
 	private boolean handDepthDirty;
+	private boolean usesTranslucentDepth;
+	private boolean usesHandDepth;
 
 	private int cachedDepthBufferVersion;
 	private boolean destroyed;
@@ -207,7 +209,26 @@ public class RenderTargets {
 		return sizeChanged;
 	}
 
+	public void markTranslucentDepthUsed() {
+		this.usesTranslucentDepth = true;
+	}
+
+	public void markHandDepthUsed() {
+		this.usesHandDepth = true;
+	}
+
+	public void invalidateAllMipmaps() {
+		for (RenderTarget target : targets) {
+			if (target != null) {
+				target.invalidateMipmaps();
+			}
+		}
+	}
+
 	public void copyPreTranslucentDepth() {
+		if (!usesTranslucentDepth) {
+			return;
+		}
 		if (translucentDepthDirty) {
 			translucentDepthDirty = false;
 			GlStateManager._bindTexture(noTranslucents.getTextureId());
@@ -220,6 +241,9 @@ public class RenderTargets {
 	}
 
 	public void copyPreHandDepth() {
+		if (!usesHandDepth) {
+			return;
+		}
 		if (handDepthDirty) {
 			handDepthDirty = false;
 			GlStateManager._bindTexture(noHand.getTextureId());

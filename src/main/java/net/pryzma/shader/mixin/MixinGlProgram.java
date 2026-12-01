@@ -29,6 +29,10 @@ public class MixinGlProgram implements GlProgramBindings {
 
 	@Unique
 	private final Map<String, Uniform.Utb> pryzma$textureBuffers = new HashMap<>();
+	@Unique
+	private List<BindGroupLayout.UniformDescription> pryzma$lastUniformDescriptions;
+	@Unique
+	private int pryzma$lastPushConstantsSize = -1;
 
 	@Inject(method = "setupBindGroupLayouts", at = @At("HEAD"), cancellable = true)
 	private void pryzma$setupInitialBindings(List<BindGroupLayout.UniformDescription> descriptions, CallbackInfo ci) {
@@ -40,6 +44,12 @@ public class MixinGlProgram implements GlProgramBindings {
 
 	@Override
 	public void pryzma$setupBindings(List<BindGroupLayout.UniformDescription> descriptions, int pushConstantsSize) {
+		if (this.pryzma$lastUniformDescriptions == descriptions && this.pryzma$lastPushConstantsSize == pushConstantsSize) {
+			return;
+		}
+		this.pryzma$lastUniformDescriptions = descriptions;
+		this.pryzma$lastPushConstantsSize = pushConstantsSize;
+
 		this.pushConstant = pushConstantsSize > 0 ? new Uniform.Ubo(PrBindings.PUSH_CONSTANTS) : null;
 
 		while (this.uniforms.size() < Math.max(descriptions.size(), PrBindings.RESOURCE_COUNT)) {
@@ -57,6 +67,8 @@ public class MixinGlProgram implements GlProgramBindings {
 
 	@Inject(method = "close", at = @At("HEAD"))
 	private void pryzma$deleteTextureBuffers(CallbackInfo ci) {
+		this.pryzma$lastUniformDescriptions = null;
+		this.pryzma$lastPushConstantsSize = -1;
 		if (this.pryzma$textureBuffers.isEmpty()) {
 			return;
 		}
