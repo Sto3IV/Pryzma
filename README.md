@@ -18,7 +18,7 @@ Installation
 ============
 
 1. Install [NeoForge](https://neoforged.net/).
-2. Download the latest release of **Pryzma** from our [CurseForge](https://curseforge.com/minecraft/mc-mods/pryzma) or [GitHub Releases](https://github.com/Sto3IV/Pryzma/releases) page.
+2. Download the latest release of **Pryzma** from our [CurseForge](https://curseforge.com/minecraft/mc-mods/pryzma) or [GitHub Releases](https://github.com/Sto3IV/pryzma/releases) page.
 3. Place `pryzma-x.x.x.jar` into your `.minecraft/mods/` directory.
 4. Drop your favorite resource packs and shaderpacks into their respective folders, and enjoy!
 
@@ -62,7 +62,7 @@ Support & Philosophy
 
 Think of Pryzma as a **warm, quiet campfire**. We are not a commercial live-service studio, and **we will not be taking feature requests for the foreseeable future.** Our priority is strictly on long-term stability and keeping what is already here rock-solid.
 
-If you encounter a genuine bug or a broken texture, please feel free to open a ticket on our [GitHub Issue Tracker](https://github.com/Sto3IV/Pryzma/issues). Please keep in mind that we both work real full-time jobs, but we quietly review issues during our free weekends.
+If you encounter a genuine bug or a broken texture, please feel free to open a ticket on our [GitHub Issue Tracker](https://github.com/Sto3IV/pryzma/issues). Please keep in mind that we both work real full-time jobs, but we quietly review issues during our free weekends.
 
 A Warm Cup of Tea
 =================
@@ -81,7 +81,7 @@ Pryzma can be used freely in any public or private modpack without requiring spe
 Platform Distribution Notice
 ============================
 
-Pryzma is officially published and maintained exclusively on [CurseForge](https://curseforge.com/minecraft/mc-mods/pryzma) and [GitHub Releases](https://github.com/Sto3IV/Pryzma/releases).
+Pryzma is officially published and maintained exclusively on [CurseForge](https://curseforge.com/minecraft/mc-mods/pryzma) and [GitHub Releases](https://github.com/Sto3IV/pryzma/releases).
 
 > [!CAUTION]
 > **Strict Prohibition on Re-uploading & Third-Party Platforms:**
