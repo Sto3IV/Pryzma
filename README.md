@@ -8,7 +8,7 @@
 About
 =====
 
-**Pryzma** is an all-in-one visual engine, autonomous GLSL shader pipeline, and graphics optimization mod for [NeoForge 1.21.1](https://neoforged.net/).
+**Pryzma** is an all-in-one visual engine, autonomous GLSL shader pipeline, and graphics optimization mod for [NeoForge](https://neoforged.net/).
 
 It was born out of a simple, personal desire: my partner and I wanted to play on a private server while keeping the breathtaking visual fidelity of our treasured 10-year-old texture packs (from the classic OptiFine and MCPatcher era) without wrestling with broken configs or endless format conversions.
 
@@ -19,17 +19,17 @@ Installation
 
 1. Install [NeoForge](https://neoforged.net/).
 2. Download the latest release of **Pryzma** from our [CurseForge](https://curseforge.com/minecraft/mc-mods/pryzma) or [GitHub Releases](https://github.com/Sto3IV/Pryzma/releases) page.
-3. Place `pryzma-x.x.X.jar` into your `.minecraft/mods/` directory.
+3. Place `pryzma-x.x.x.jar` into your `.minecraft/mods/` directory.
 4. Drop your favorite resource packs and shaderpacks into their respective folders, and enjoy!
 
 Screenshots
 ===========
 
 ![Hardware F3 Telemetry Cache](https://raw.githubusercontent.com/Sto3IV/archive-of-images/main/pryzma_f3_panel.png)
-*Lightweight runtime overhead delivering uncapped multi-hundred framerate ceilings and sub-7ms tick times under native NeoForge 1.21.1.*
+*Lightweight runtime overhead under NeoForge.*
 
 ![Shader Compatibility](https://github.com/user-attachments/assets/9c8a03e2-0a82-4359-86e7-317d9d826baa)
-*Full compatibility with modern GLSL shaderpacks, featuring volumetric atmospheres, dynamic sun shafts, and soft real-time shadows.*
+*Full compatibility with modern shaderpacks.*
 
 ![Seamless BetterGrass Turf Connectivity](https://raw.githubusercontent.com/Sto3IV/archive-of-images/main/pryzma_better_grass.png)
 *Native BetterGrass rendering seamlessly wrapping grass turf across sloped terrain elevations without unsightly dirt cuts.*
@@ -52,7 +52,7 @@ Feature Matrix
 | **Handheld Dynamic Lights** | ❌ None | ⚠️ LambDynamicLights | ✅ Included |
 | **Cinematic Smooth Zoom** | ⚠️ Spyglass | ⚠️ Zoomify | ✅ Native ('C' Key) |
 | **Better Grass & Snow** | ❌ None | ⚠️ 2 separate mods | ✅ Native Options |
-| **No Realms button** | ❌ Cluttered | ⚠️ Separate tweaks | ✅ Included |
+| **Realms button remover** | ❌ Cluttered | ⚠️ Separate tweaks | ✅ Included |
 | **Multithread Meshing** | ⚠️ Basic | ✅ External renderer | ✅ Native Worker Pool |
 | **Total JARs Needed** | **0** | **15–20+ JARs** | **1 Single JAR** |
 | **Architecture** | Baseline | Competing mixins | **Clean Monolith** |
