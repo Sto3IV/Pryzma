@@ -17,6 +17,9 @@ Pryzma restores the full beauty of classic resource packs — connected textures
 Installation
 ============
 
+> [!IMPORTANT]
+> **One Complete Engine Instead of Sodium + Iris:** Pryzma is not an add-on on top of other renderers — it is an autonomous graphics monolith that natively runs **every Iris & OptiFine shaderpack** and includes deep frame-pacing optimizations tuned beyond standalone performance mods. Please remove **Sodium / Embeddium** and **Iris / Oculus** from `.minecraft/mods/` so nothing stands in the way of a clean launch.
+
 1. Install [NeoForge](https://neoforged.net/).
 2. Download the latest release of **Pryzma** from our [CurseForge](https://curseforge.com/minecraft/mc-mods/pryzma) or [GitHub Releases](https://github.com/Sto3IV/pryzma/releases) page.
 3. Place `pryzma-x.x.x.jar` into your `.minecraft/mods/` directory.
